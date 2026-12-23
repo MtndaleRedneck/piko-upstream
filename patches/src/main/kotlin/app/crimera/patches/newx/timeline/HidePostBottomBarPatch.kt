@@ -168,9 +168,9 @@ internal val postBottomBarPolicyPatch = patch(default = false) {
 val hideGlassBarOnPostPatch = patch(
     name = "Hide glass bottom bar in posts",
     description = "Hide the glass bottom bar while viewing a post.",
-    default = false,
+    default = true,
 ) {
-    unsupportedOnMount(default = false)
+    unsupportedOnMount(default = true)
     compatibleWith(Compatibility(
         name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM,
         appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29)),

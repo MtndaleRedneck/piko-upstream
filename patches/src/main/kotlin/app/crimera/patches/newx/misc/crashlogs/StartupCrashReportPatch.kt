@@ -33,9 +33,9 @@ private const val STARTUP_REPORT = "$EXTENSION_PACKAGE/misc/StartupCrashReport;"
 val startupCrashReportPatch = patch(
     name = "Startup crash report",
     description = "When selected, keep the last uncaught Java error during early app initialization on this device. Manually save it within 24 hours of capture.",
-    default = false,
+    default = true,
 ) {
-    unsupportedOnMount(default = false)
+    unsupportedOnMount(default = true)
     compatibleWith(Compatibility(
         name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM,
         appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29)),

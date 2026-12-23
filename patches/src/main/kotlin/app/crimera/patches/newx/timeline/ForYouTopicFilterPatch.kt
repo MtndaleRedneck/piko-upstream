@@ -169,8 +169,9 @@ val newXForYouTopicFilterPatch =
     patch(
         name = "NewX: Filter For You by topic",
         description = "Restricts the NewX For You timeline to selected topics.",
+        default = false,
     ) {
-        unsupportedOnMount()
+        unsupportedOnMount(default = false)
         compatibleWith(COMPATIBILITY_NEW_X)
         category("NewX patches")
         dependsOn(newXExtensionPatch)

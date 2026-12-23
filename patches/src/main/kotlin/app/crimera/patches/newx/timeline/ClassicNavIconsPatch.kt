@@ -46,9 +46,9 @@ private val classicNavGlyphAssets = patch {
 val classicNavigationIconsPatch = patch(
     name = "Classic bottom bar icons",
     description = "Restore the OldX bottom bar icons.",
-    default = false,
+    default = true,
 ) {
-    unsupportedOnMount(default = false)
+    unsupportedOnMount(default = true)
     compatibleWith(Compatibility(name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM,
         appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29))))
     category("Experimental")

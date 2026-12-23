@@ -247,8 +247,9 @@ val newXCustomSharingDomainPatch =
     patch(
         name = "NewX: Custom sharing domain",
         description = "Allows for using domains like fxtwitter when sharing tweets/posts.",
+        default = false,
     ) {
-        unsupportedOnMount()
+        unsupportedOnMount(default = false)
         compatibleWith(COMPATIBILITY_NEW_X)
         category("NewX patches")
 

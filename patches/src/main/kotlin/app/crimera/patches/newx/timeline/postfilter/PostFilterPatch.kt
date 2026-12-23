@@ -14,8 +14,9 @@ val postFilterPatch =
     patch(
         name = "NewX: Filter posts by keyword",
         description = "Filters NewX posts using user-defined words and phrases.",
+        default = false,
     ) {
-        unsupportedOnMount()
+        unsupportedOnMount(default = false)
         compatibleWith(COMPATIBILITY_NEW_X)
         category("NewX patches")
         dependsOn(newXTimelineTextModelAdapterPatch, newXTimelineFilterPatch)

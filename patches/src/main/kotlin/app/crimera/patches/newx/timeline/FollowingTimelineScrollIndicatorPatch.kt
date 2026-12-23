@@ -59,9 +59,9 @@ private object FollowingTimelineRendererFingerprint : Fingerprint(
 val followingTimelineScrollIndicatorPatch = patch(
     name = "Restore scrollbar",
     description = "Bring back the classic right-edge scrollbar on Following.",
-    default = false,
+    default = true,
 ) {
-    unsupportedOnMount(default = false)
+    unsupportedOnMount(default = true)
     compatibleWith(
         Compatibility(
             name = "NewX",

@@ -45,8 +45,9 @@ val newXShowPollResultsPatch =
     patch(
         name = "NewX: Show poll results",
         description = "Adds an option to show NewX poll results without voting.",
+        default = false,
     ) {
-        unsupportedOnMount()
+        unsupportedOnMount(default = false)
         compatibleWith(COMPATIBILITY_NEW_X)
         category("NewX patches")
         dependsOn(newXExtensionPatch)

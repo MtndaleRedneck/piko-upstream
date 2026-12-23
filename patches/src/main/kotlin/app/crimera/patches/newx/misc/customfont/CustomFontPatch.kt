@@ -124,8 +124,9 @@ val customFontPatch =
     patch(
         name = "NewX: Custom font",
         description = "Customise font style",
+        default = false,
     ) {
-        unsupportedOnMount()
+        unsupportedOnMount(default = false)
         compatibleWith(COMPATIBILITY_NEW_X)
         category("NewX patches")
 

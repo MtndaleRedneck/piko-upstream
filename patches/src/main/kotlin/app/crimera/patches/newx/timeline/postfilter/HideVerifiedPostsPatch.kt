@@ -24,8 +24,9 @@ val newXHideVerifiedPostsPatch =
     patch(
         name = "NewX: Hide posts by verified account type",
         description = "Hides posts and replies authored by selected timeline-reported verification types.",
+        default = false,
     ) {
-        unsupportedOnMount()
+        unsupportedOnMount(default = false)
         compatibleWith(COMPATIBILITY_NEW_X)
         category("NewX patches")
         dependsOn(newXTimelineTextModelAdapterPatch, newXTimelineFilterPatch)

@@ -60,9 +60,9 @@ private object HomeBottomTabCollectorFingerprint : Fingerprint(
 val disableHomeBottomTabRetapPatch = patch(
     name = "Keep your place on Home",
     description = "Tapping the selected Home tab no longer scrolls to the top. The top X logo still works.",
-    default = false,
+    default = true,
 ) {
-    unsupportedOnMount(default = false)
+    unsupportedOnMount(default = true)
     compatibleWith(
         Compatibility(
             name = "NewX",

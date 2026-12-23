@@ -32,8 +32,9 @@ val newXHideNewPostButtonPatch =
     patch(
         name = "NewX: Hide compose button",
         description = "Hides the floating compose button on NewX timelines.",
+        default = false,
     ) {
-        unsupportedOnMount()
+        unsupportedOnMount(default = false)
         compatibleWith(COMPATIBILITY_NEW_X)
         category("NewX patches")
 

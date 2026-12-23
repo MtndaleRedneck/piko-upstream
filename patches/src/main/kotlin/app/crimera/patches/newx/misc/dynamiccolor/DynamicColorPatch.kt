@@ -261,9 +261,9 @@ val dynamicColorPatch = patch(
 val scheduledDarkThemesPatch = patch(
     name = "Add Dim and Charcoal dark modes",
     description = "Choose light and dark backgrounds separately and combine them with Material You accents in X's theme picker.",
-    default = false,
+    default = true,
 ) {
-    unsupportedOnMount(default = false)
+    unsupportedOnMount(default = true)
     compatibleWith(themeCompatibility(scheduled = true))
     category("Experimental")
     configureThemePatch(scheduled = true)

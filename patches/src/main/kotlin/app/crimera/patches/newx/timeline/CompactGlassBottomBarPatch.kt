@@ -48,9 +48,9 @@ private const val BRIDGE = "Lapp/morphe/extension/newx/timeline/CompactGlassPain
 val compactGlassBottomBarPatch = patch(
     name = "Compact glass navigation bar",
     description = "Make the glass pill shorter.",
-    default = false,
+    default = true,
 ) {
-    unsupportedOnMount(default = false)
+    unsupportedOnMount(default = true)
     compatibleWith(Compatibility(
         name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM,
         appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29)),

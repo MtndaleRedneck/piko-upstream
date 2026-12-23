@@ -55,9 +55,9 @@ private const val POST_ARGS = "$POST-><init>(Lcom/x/models/f6;Ljava/lang/String;
 val newXDirectSystemSharePatch = patch(
     name = "NewX: Open system share directly",
     description = "Open Android's share sheet directly from the Share button on a post.",
-    default = false,
+    default = true,
 ) {
-    unsupportedOnMount(default = false)
+    unsupportedOnMount(default = true)
     compatibleWith(COMPATIBILITY_NEW_X.excluding(
         *COMPATIBILITY_NEW_X.targets.map { it.version }.filter { it != "12.53.0-prod.01" }.toTypedArray(),
     ))

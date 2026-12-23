@@ -49,9 +49,9 @@ private const val FAB = "Lcom/google/firebase/b;"
 val classicComposeBarPatch = patch(
     name = "Compose button on bottom bar",
     description = "Move the new-post button to the center of the bottom bar when there is room. Otherwise, X keeps its usual floating button behavior.",
-    default = false,
+    default = true,
 ) {
-    unsupportedOnMount(default = false)
+    unsupportedOnMount(default = true)
     compatibleWith(Compatibility(name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM,
         appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29))))
     category("Experimental")

@@ -175,8 +175,9 @@ val newXBookmarkFoldersPatch =
     patch(
         name = "NewX: Client-side bookmark folders",
         description = "Organize posts into local bookmark folders by long-pressing the bookmark icon, without X Premium.",
+        default = false,
     ) {
-        unsupportedOnMount()
+        unsupportedOnMount(default = false)
         compatibleWith(COMPATIBILITY_NEW_X)
         category("NewX patches")
         dependsOn(

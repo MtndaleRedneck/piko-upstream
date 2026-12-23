@@ -52,8 +52,9 @@ val newXCrashLogsPatch =
     patch(
         name = "NewX: Crash logs",
         description = "Saves crash logs and shows a notification with share and copy actions.",
+        default = false,
     ) {
-        unsupportedOnMount()
+        unsupportedOnMount(default = false)
         compatibleWith(COMPATIBILITY_NEW_X)
         category("NewX patches")
         dependsOn(newXExtensionPatch, newXCrashLogsResourcePatch)

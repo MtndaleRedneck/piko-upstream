@@ -233,8 +233,9 @@ val newXTranslatorPatch =
         name = "NewX: Translator",
         description = "Adds a Translate post-menu option and optional inline translation with free or custom " +
             "translators (Google, FxTwitter, OpenAI-compatible, DeepL, LibreTranslate).",
+        default = false,
     ) {
-        unsupportedOnMount()
+        unsupportedOnMount(default = false)
         compatibleWith(COMPATIBILITY_NEW_X)
         category("NewX patches")
         dependsOn(newXExtensionPatch, newXTimelineModelResolutionPatch, newXPostModelResolutionPatch)

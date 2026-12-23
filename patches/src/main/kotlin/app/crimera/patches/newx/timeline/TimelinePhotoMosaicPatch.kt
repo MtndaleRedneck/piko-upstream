@@ -88,9 +88,9 @@ private object PostMediaRendererFingerprint : Fingerprint(
 val timelinePhotoMosaicPatch = patch(
     name = "Classic media grid",
     description = "Show two to four photos, videos, or GIFs together in the classic grid instead of a carousel on regular posts.",
-    default = false,
+    default = true,
 ) {
-    unsupportedOnMount(default = false)
+    unsupportedOnMount(default = true)
     compatibleWith(
         Compatibility(
             name = "NewX",

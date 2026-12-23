@@ -40,9 +40,9 @@ private const val SNAP_ACCUMULATOR = "Lcom/x/main/tabs/o0;"
 val reverseBarAutoHidePatch = patch(
     name = "Reverse bar auto-hide",
     description = "Reverse the scroll direction that hides or shows the top bar and bottom navigation, including glass navigation.",
-    default = false,
+    default = true,
 ) {
-    unsupportedOnMount(default = false)
+    unsupportedOnMount(default = true)
     compatibleWith(Compatibility(
         name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM,
         appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29)),
