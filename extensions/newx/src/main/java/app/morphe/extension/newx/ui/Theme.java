@@ -1,9 +1,11 @@
 package app.morphe.extension.newx.ui;
 
 import android.content.Context;
+import android.content.res.Resources;
 import android.graphics.Color;
 import android.os.Build;
 import android.util.TypedValue;
+import android.view.ContextThemeWrapper;
 
 import app.morphe.extension.crimera.sheet.SheetTheme;
 import app.morphe.extension.newx.theme.DynamicColorPalette;
@@ -61,7 +63,8 @@ public final class Theme {
     public static SettingsSnapshot snapshot() {
         String theme = themeStyle();
         boolean dynamicColors = usesDynamicColors(theme);
-        return new SettingsSnapshot(dynamicColors, theme);
+        return new SettingsSnapshot(dynamicColors,
+                DynamicColorPalette.settingsAccentsEnabled(dynamicColors), theme);
     }
 
     static String themeStyle() {
@@ -188,19 +191,19 @@ public final class Theme {
     }
 
     public static int primaryAccent(Context context) {
-        return primaryAccent(context, usesDynamicColors());
+        return primaryAccent(context, dynamicAccentsEnabled(context));
     }
 
     public static int onPrimaryAccent(Context context) {
-        return onPrimaryAccent(context, usesDynamicColors());
+        return onPrimaryAccent(context, dynamicAccentsEnabled(context));
     }
 
     public static int primaryContainer(Context context) {
-        return primaryContainer(context, usesDynamicColors());
+        return primaryContainer(context, dynamicAccentsEnabled(context));
     }
 
     public static int onPrimaryContainer(Context context) {
-        return onPrimaryContainer(context, usesDynamicColors());
+        return onPrimaryContainer(context, dynamicAccentsEnabled(context));
     }
 
     public static int dividerColor(Context context) {
@@ -214,7 +217,7 @@ public final class Theme {
     }
 
     public static int checkboxChecked(Context context) {
-        return checkboxChecked(context, usesDynamicColors());
+        return checkboxChecked(context, dynamicAccentsEnabled(context));
     }
 
     private static int dynamicColor(Context context, String role, int fallback) {
@@ -241,6 +244,25 @@ public final class Theme {
         return context.getResources().getColor(resourceId, context.getTheme());
     }
 
+    /** Preview the pending accent in the restart dialog only; the other screens stay applied. */
+    public static Context accentPreviewContext(Context context, boolean enabled) {
+        return new AccentPreviewContext(context, enabled && DynamicColorPalette.isSupported());
+    }
+
+    private static boolean dynamicAccentsEnabled(Context context) {
+        if (context instanceof AccentPreviewContext preview) return preview.enabled;
+        return DynamicColorPalette.settingsAccentsEnabled(usesDynamicColors());
+    }
+
+    private static final class AccentPreviewContext extends ContextThemeWrapper {
+        final boolean enabled;
+
+        AccentPreviewContext(Context base, boolean enabled) {
+            super(base, base.getTheme());
+            this.enabled = enabled;
+        }
+    }
+
     private static boolean usesDynamicAccent(
             boolean dynamicColors,
             TwitterTheme.Accent accent
@@ -248,20 +270,33 @@ public final class Theme {
         return dynamicColors && accent == TwitterTheme.Accent.BLUE;
     }
 
-    private static int primaryAccent(Context context, boolean dynamicColors) {
+    private record AccentPair(int fill, int label) {}
+
+    private static AccentPair accentPair(Context context, boolean dynamicColors) {
         TwitterTheme.Accent accent = TwitterTheme.accent(context);
-        if (usesDynamicAccent(dynamicColors, accent)) {
-            return dynamicColor(context, "primary", accent.primaryColor(), dynamicColors);
+        AccentPair fallback = new AccentPair(accent.primaryColor(), accent.onPrimaryColor());
+        if (!usesDynamicAccent(dynamicColors, accent) || context == null) return fallback;
+        // An unavailable role must not mix a wallpaper fill with the stock text (or vice versa).
+        try {
+            String prefix = "m3_sys_color_dynamic_" + (isDark(context) ? "dark_" : "light_");
+            Resources resources = context.getResources();
+            String pkg = context.getPackageName();
+            int fill = resources.getIdentifier(prefix + "primary", "color", pkg);
+            int label = resources.getIdentifier(prefix + "on_primary", "color", pkg);
+            if (fill == 0 || label == 0) return fallback;
+            Resources.Theme style = context.getTheme();
+            return new AccentPair(resources.getColor(fill, style), resources.getColor(label, style));
+        } catch (Resources.NotFoundException missingRole) {
+            return fallback;
         }
-        return accent.primaryColor();
+    }
+
+    private static int primaryAccent(Context context, boolean dynamicColors) {
+        return accentPair(context, dynamicColors).fill();
     }
 
     private static int onPrimaryAccent(Context context, boolean dynamicColors) {
-        TwitterTheme.Accent accent = TwitterTheme.accent(context);
-        if (usesDynamicAccent(dynamicColors, accent)) {
-            return dynamicColor(context, "on_primary", accent.onPrimaryColor(), dynamicColors);
-        }
-        return accent.onPrimaryColor();
+        return accentPair(context, dynamicColors).label();
     }
 
     private static int primaryContainer(Context context, boolean dynamicColors) {
@@ -336,10 +371,12 @@ public final class Theme {
 
     public static final class SettingsSnapshot implements SheetTheme.Palette {
         private final boolean dynamicColors;
+        private final boolean dynamicAccents;
         private final String theme;
 
-        private SettingsSnapshot(boolean dynamicColors, String theme) {
+        private SettingsSnapshot(boolean dynamicColors, boolean dynamicAccents, String theme) {
             this.dynamicColors = dynamicColors;
+            this.dynamicAccents = dynamicAccents;
             this.theme = theme;
         }
 
@@ -354,7 +391,7 @@ public final class Theme {
         }
 
         public int checkboxChecked(Context context) {
-            return Theme.checkboxChecked(context, dynamicColors);
+            return Theme.checkboxChecked(context, dynamicAccents);
         }
 
         public int surface(Context context) {
@@ -388,19 +425,19 @@ public final class Theme {
         }
 
         public int primaryAccent(Context context) {
-            return Theme.primaryAccent(context, dynamicColors);
+            return Theme.primaryAccent(context, dynamicAccents);
         }
 
         public int onPrimaryAccent(Context context) {
-            return Theme.onPrimaryAccent(context, dynamicColors);
+            return Theme.onPrimaryAccent(context, dynamicAccents);
         }
 
         public int primaryContainer(Context context) {
-            return Theme.primaryContainer(context, dynamicColors);
+            return Theme.primaryContainer(context, dynamicAccents);
         }
 
         public int onPrimaryContainer(Context context) {
-            return Theme.onPrimaryContainer(context, dynamicColors);
+            return Theme.onPrimaryContainer(context, dynamicAccents);
         }
 
         public int dividerColor(Context context) {

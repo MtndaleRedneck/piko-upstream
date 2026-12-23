@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.res.AssetManager;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.graphics.Color;
 import android.os.Build;
 
 import java.lang.ref.WeakReference;
@@ -146,6 +147,11 @@ public final class DynamicColorPalette {
 
     public static boolean isAccentScaleEnabled() { return charcoalAvailable ? isScheduledAccentEnabled() : isEnabled(); }
 
+    /** Legacy settings followed their background style; the native picker has its own accent switch. */
+    public static boolean settingsAccentsEnabled(boolean legacyBackgroundAccents) {
+        return charcoalAvailable ? isScheduledAccentEnabled() : legacyBackgroundAccents;
+    }
+
     public record NavigationAccent(String variant, long primary, long onPrimary) {}
 
     interface NavigationRoleLookup {
@@ -186,6 +192,84 @@ public final class DynamicColorPalette {
 
     static long withNavigationAccentRgb(long original, long accent) {
         return (original & 0xFF00000000000000L) | (accent & 0x00FFFFFF00000000L);
+    }
+
+    private static final long SRGB_STOCK_BLUE = 0x001D9BF000000000L;
+
+    private static boolean isStockBlueAccent(long original) {
+        if ((original & COMPOSE_COLOR_SPACE_MASK) != 0) return false;
+        long rgb = original & 0x00FFFFFF00000000L;
+        return rgb == SRGB_STOCK_BLUE;
+    }
+
+    /** Only called at audited UI sites whose stock literal bypasses the native palette. */
+    public static long uiStockBlueAccent(long original) {
+        return isStockBlueAccent(original) ? navigationAccentColor(original) : original;
+    }
+
+    /** A proven XDS surface with opaque stock blue behind an opaque white foreground. */
+    public static long xdsPairedFill(boolean isLight, long original, long label) {
+        return xdsCompositeFill(isLight, xdsWhiteForeground(label), original);
+    }
+
+    public static boolean xdsWhiteForeground(long label) {
+        return label == SRGB_WHITE;
+    }
+
+    public static long xdsCompositeFill(boolean isLight, boolean whiteForeground, long original) {
+        if (!isStockBlueAccent(original) || (original >>> 56) != 0xff || !whiteForeground ||
+                !isScheduledAccentEnabled()) return original;
+        try {
+            // Stock XDS uses white text for this fill and other semantic colors. Keep the
+            // shared text role unchanged. Choose a tone near the top of the white-label
+            // contrast window on dark surfaces, even for an unusually dark wallpaper accent.
+            int primary = (int) (paletteColor(PRIMARY, !isLight) >>> 32);
+            int endpoint = !isLight && Color.luminance(primary) < 0.178f ? Color.WHITE : Color.BLACK;
+            int fill = isLight && Color.luminance(primary) <= 0.18f ? primary : toneForWhiteLabel(primary, endpoint);
+            return withNavigationAccentRgb(original, pack(fill));
+        } catch (Resources.NotFoundException | IllegalStateException ignored) {
+            return original;
+        }
+    }
+
+    /** Local XDS Composer progress accent, on the component's unchanged transparent track. */
+    public static long xdsIndicatorAccent(boolean isLight, long original) {
+        if (!isStockBlueAccent(original) || (original >>> 56) != 0xff || !isScheduledAccentEnabled()) return original;
+        try {
+            int primary = (int) (paletteColor(PRIMARY, !isLight) >>> 32);
+            if (!isLight && THEME_DIM.equals(darkStyle())) {
+                // Below this floor the moving segment can disappear over an exposed Dim surface.
+                // Check the lighter raised surface too; meeting this floor also clears Dim base.
+                float raisedDimLuminance = Color.luminance(0xFF182430);
+                if (Color.luminance(primary) + 0.05f < 3f * (raisedDimLuminance + 0.05f)) {
+                    primary = toneForWhiteLabel(primary, Color.WHITE);
+                }
+            }
+            return withNavigationAccentRgb(original, pack(primary));
+        } catch (Resources.NotFoundException | IllegalStateException ignored) {
+            return original;
+        }
+    }
+
+    private static int toneForWhiteLabel(int color, int endpoint) {
+        final float maxLuminance = 0.18f; // (1 + 0.05) / (0.18 + 0.05) > 4.5
+        boolean darkening = endpoint == Color.BLACK;
+        int low = 0;
+        int high = 255;
+        while (low < high) {
+            int strength = (low + high + 1) / 2;
+            int blend = toneMix(endpoint, color, strength);
+            if (darkening == (Color.luminance(blend) <= maxLuminance)) low = strength;
+            else high = strength - 1;
+        }
+        return toneMix(endpoint, color, darkening ? low : Math.min(255, low + 1));
+    }
+
+    private static int toneMix(int base, int color, int strength) {
+        int baseStrength = 255 - strength;
+        return Color.rgb((Color.red(base) * baseStrength + Color.red(color) * strength) / 255,
+                (Color.green(base) * baseStrength + Color.green(color) * strength) / 255,
+                (Color.blue(base) * baseStrength + Color.blue(color) * strength) / 255);
     }
 
     /** The new picker applies independent overlays to selected roles of the native palette. */

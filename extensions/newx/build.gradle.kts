@@ -31,6 +31,7 @@ dependencies {
     testImplementation(project(":extensions:newx:stub"))
     testImplementation(project(":extensions:shared:library"))
     testImplementation(libs.piko.extension.library)
+    testImplementation(libs.morphe.extensions.library)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
     testImplementation(project(path = ":extensions:shared:media3", configuration = "shadowedMedia3"))

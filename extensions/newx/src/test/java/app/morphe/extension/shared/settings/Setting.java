@@ -6,12 +6,14 @@ import java.util.Objects;
 public abstract class Setting<T> {
     public final String key;
     public final T defaultValue;
+    public final boolean rebootApp;
     private T value;
 
     protected Setting(String key, T defaultValue, boolean rebootApp) {
         this.key = Objects.requireNonNull(key);
         this.defaultValue = Objects.requireNonNull(defaultValue);
         this.value = defaultValue;
+        this.rebootApp = rebootApp;
     }
 
     public T get() {

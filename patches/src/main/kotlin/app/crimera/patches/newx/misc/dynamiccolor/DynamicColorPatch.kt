@@ -82,6 +82,7 @@ import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableFieldReference
 
 private const val PALETTE_CONSTRUCTOR_PARAMETERS = "ZJJJJJJJJJJJJJJJJJ"
 
@@ -386,7 +387,13 @@ private fun PatchDefinition.configureThemePatch(scheduled: Boolean) {
             patchDynamicAccentPalettes()
             if (!scheduled) patchInlineActionTints()
             patchTabTints(paletteDescriptor)
-            if (scheduled) patchScheduledNavBadgeTints()
+            if (scheduled) {
+                patchScheduledNavBadgeTints()
+                patchScheduledStockBlueAccents()
+                patchScheduledTooltipAccent()
+                patchScheduledLocalXdsAccents()
+                patchScheduledAdditionalXdsAccents()
+            }
             val (xdsSchemeConstructor, chromeBackgroundField) = patchXdsChromeBackground()
             patchXdsForegroundColors(xdsSchemeConstructor, chromeBackgroundField, charcoal)
             patchMediaViewerTextColors()
@@ -2300,6 +2307,257 @@ private fun patchScheduledNavBadgeTints() {
     pill.tint(pillText, methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->navigationOnAccentColor(J)J"))
     pill.tint(pillBackground, background)
     dot.tint(dotBackground, background)
+}
+
+/** Explicit stock 12.53 chrome call sites, not a color replacement over the entire APK. */
+private fun patchScheduledStockBlueAccents() {
+    val composer = "Landroidx/compose/runtime/Composer;"
+    val callback = "Lkotlin/jvm/functions/Function0;"
+    val modifier = MODIFIER_DESCRIPTOR
+    val stockBlue = 0xFF1D9BF000000000UL.toLong()
+    val targets = mapOf(
+        // Exact tint arguments to the icon renderer, not shared status or artwork colors.
+        "Lcom/x/dm/ui/chat/v1;->c($modifier$callback${composer}II)V" to listOf(stockBlue),
+        "Lcom/x/feedback/h;->c(Lcom/x/feedback/k;Z$callback$modifier${composer}I)V" to listOf(stockBlue),
+        "Lcom/x/quickpromote/c0;->k(Lcom/x/quickpromote/m0;ZZFZFII$modifier${composer}I)V" to listOf(stockBlue),
+    )
+    val hook = methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->uiStockBlueAccent(J)J")
+    targets.forEach { (descriptor, literals) ->
+        val owner = descriptor.substringBefore("->")
+        val method = requireExactlyOne("Stock UI accent method $descriptor", mutableClassDefBy(owner).methods.filter {
+            it.toString() == descriptor
+        })
+        val body = method.instructions
+        val loads = literals.map { color ->
+            requireExactlyOne("Stock UI blue literal ${color.toULong().toString(16)} in $descriptor", body.indices.filter { index ->
+                body[index].wideColorLiteralOrNull() == color
+            })
+        }
+        loads.sortedDescending().forEach { load ->
+            val register = (body[load] as? OneRegisterInstruction)?.registerA
+                ?: throw PatchException("Stock UI blue load has no destination in $descriptor")
+            if (!method.hasOnlyFallThroughInto(load + 1)) {
+                throw PatchException("Stock UI blue load control flow moved in $descriptor")
+            }
+            method.insertHook(index = load + 1, relocateBranchTargets = false) {
+                invokeStatic(hook, register, register + 1)
+                moveResult(register, "J")
+            }
+        }
+    }
+}
+
+/** Change only the tooltip's proven fill/label pair, not a shared XDS scheme field. */
+private fun patchScheduledTooltipAccent() {
+    val owner = "Lorg/chromium/support_lib_boundary/util/b;"
+    val composer = "Landroidx/compose/runtime/Composer;"
+    val descriptor = "$owner->k(Ljava/lang/String;Ljava/lang/String;Lcom/x/ui/tooltip/e;F$MODIFIER_DESCRIPTOR${composer}I)V"
+    val method = requireExactlyOne("Stock tooltip $descriptor", mutableClassDefBy(owner).methods.filter {
+        it.toString() == descriptor
+    })
+    val code = method.instructions
+    fun schemeRead(field: String) = requireExactlyOne("Stock tooltip color $field", code.indices.filter { index ->
+        code[index].opcode == Opcode.IGET_WIDE &&
+            code[index].getReference<FieldReference>()?.toString() == "Lcom/x/xds/core/a;->$field:J"
+    })
+    val fill = schemeRead("F")
+    val label = schemeRead("q")
+    val fillLoad = code[fill] as TwoRegisterInstruction
+    val labelLoad = code[label] as TwoRegisterInstruction
+    val disposableScheme = labelLoad.registerB
+    val next = code.getOrNull(label + 1)
+    val nextResult = code.getOrNull(label + 2) as? OneRegisterInstruction
+    if (fill != label - 5 || fillLoad.registerA != 5 || labelLoad.registerA != 13 || disposableScheme != 1 ||
+        next?.opcode != Opcode.INVOKE_INTERFACE ||
+        next.getReference<MethodReference>()?.toString() != "Landroidx/compose/ui/unit/c;->f1(F)F" ||
+        nextResult?.opcode != Opcode.MOVE_RESULT || nextResult.registerA != disposableScheme ||
+        !method.hasOnlyFallThroughInto(label + 1) || !method.hasOnlyFallThroughInto(label + 2)
+    ) {
+        throw PatchException("Stock tooltip color pair or scheme register moved in $descriptor")
+    }
+    method.insertHook(index = label + 1, relocateBranchTargets = false) {
+        val isLight = ImmutableFieldReference("Lcom/x/xds/core/a;", "a", "Z")
+        iget(disposableScheme, disposableScheme, isLight)
+        val hook = methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->xdsPairedFill(ZJJ)J")
+        invokeStatic(hook, disposableScheme, 5, 6, 13, 14)
+        moveResult(5, "J")
+    }
+}
+
+/** Proven in-app XDS consumers that bypass the Horizon accent, not a shared palette mutation. */
+private fun patchScheduledLocalXdsAccents() {
+    val composer = "Landroidx/compose/runtime/Composer;"
+    val modifier = MODIFIER_DESCRIPTOR
+    val scheme = "Lcom/x/xds/core/a;"
+    val fillField = ImmutableFieldReference(scheme, "F", "J")
+    val onFillField = ImmutableFieldReference(scheme, "q", "J")
+    val lightField = ImmutableFieldReference(scheme, "a", "Z")
+    fun resolve(descriptor: String): MutableMethod = requireExactlyOne("Stock XDS accent consumer $descriptor",
+        mutableClassDefBy(descriptor.substringBefore("->")).methods.filter { it.toString() == descriptor })
+    fun patchFill(descriptor: String, expectedFill: Int, expectedScheme: Int, expectedOnFill: Int) {
+        val method = resolve(descriptor)
+        val code = method.instructions
+        fun load(field: FieldReference) = requireExactlyOne("Stock local XDS load $field in $descriptor", code.indices.filter {
+            code[it].opcode == Opcode.IGET_WIDE && code[it].getReference<FieldReference>()?.toString() == field.toString()
+        })
+        val fill = load(fillField)
+        val onFill = load(onFillField)
+        val read = code[fill] as TwoRegisterInstruction
+        val labelRead = code[onFill] as TwoRegisterInstruction
+        val draw = code.getOrNull(fill + 2) as? FiveRegisterInstruction
+        val drawDescriptor = "Landroidx/compose/foundation/p;->j(${modifier}JLandroidx/compose/ui/graphics/h1;)$modifier"
+        if (read.registerA != expectedFill || read.registerB != expectedScheme || labelRead.registerA != expectedOnFill ||
+            onFill <= fill + 2 || draw?.opcode != Opcode.INVOKE_STATIC || draw.registerD != expectedFill ||
+            draw.registerE != expectedFill + 1 || code[fill + 2].getReference<MethodReference>()?.toString() != drawDescriptor ||
+            !method.hasOnlyFallThroughInto(fill) || !method.hasOnlyFallThroughInto(fill + 1)
+        ) throw PatchException("Stock XDS fill and foreground anchors moved in $descriptor")
+        val inserted = method.insertHook(fill,
+            excludedRegisters = setOf(expectedFill, expectedFill + 1, expectedScheme), relocateBranchTargets = false) {
+            val flag = scratchRegister(RegisterLimit.FOUR_BIT)
+            val labelIsWhite = scratchRegister(RegisterLimit.FOUR_BIT)
+            // The bookmarks color's wide destination overlaps the scheme reference.
+            val carrier = if (expectedScheme in expectedFill..(expectedFill + 1)) {
+                move(flag, expectedScheme, "Ljava/lang/Object;")
+                flag
+            } else expectedScheme
+            iget(expectedFill, carrier, onFillField)
+            invokeStatic(methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->xdsWhiteForeground(J)Z"),
+                expectedFill, expectedFill + 1)
+            moveResult(labelIsWhite, "Z")
+            iget(expectedFill, carrier, fillField)
+            iget(flag, carrier, lightField)
+            invokeStatic(methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->xdsCompositeFill(ZZJ)J"),
+                flag, labelIsWhite, expectedFill, expectedFill + 1)
+            moveResult(expectedFill, "J")
+        }
+        method.implementation!!.removeInstruction(inserted.lastIndex + 1)
+    }
+    patchFill("Lcom/x/bookmarks/history/b;->q(Lcom/x/models/bookmarks/c;Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/internal/g;$modifier${composer}I)V", 4, 4, 5)
+    patchFill("Lcom/x/article/composer/c0;->invoke(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", 13, 12, 2)
+
+    val indicator = resolve("Lcom/x/composer/ui/k;->v(${composer}I)V")
+    val code = indicator.instructions
+    val foreground = "$scheme->r:J"
+    val read = requireExactlyOne("Stock Composer progress accent load", code.indices.filter { i ->
+        code[i].opcode == Opcode.IGET_WIDE && code[i].getReference<FieldReference>()?.toString() == foreground
+    })
+    val load = code[read] as TwoRegisterInstruction
+    val paint = code.getOrNull(read + 8) as? Instruction3rc
+    if (load.registerA != 1 || load.registerB != 12 || paint?.opcode != Opcode.INVOKE_STATIC_RANGE ||
+        paint.startRegister != 0 || code[read + 8].getReference<MethodReference>()?.toString() !=
+            "Landroidx/compose/material3/k9;->a(${modifier}JFJIF${composer}II)V" ||
+        !indicator.hasOnlyFallThroughInto(read + 1)
+    ) throw PatchException("Stock Composer progress accent anchor moved")
+    indicator.insertHook(read + 1, excludedRegisters = setOf(1, 2, 12), relocateBranchTargets = false) {
+        val flag = scratchRegister(RegisterLimit.FOUR_BIT)
+        iget(flag, 12, lightField)
+        invokeStatic(methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->xdsIndicatorAccent(ZJ)J"), flag, 1, 2)
+        moveResult(1, "J")
+    }
+}
+
+/** Local stock-blue XDS controls that do not consume the Horizon role mapping. */
+private fun patchScheduledAdditionalXdsAccents() {
+    val composer = "Landroidx/compose/runtime/Composer;"
+    val modifier = MODIFIER_DESCRIPTOR
+    val scheme = "Lcom/x/xds/core/a;"
+    val fgBrand = ImmutableFieldReference(scheme, "r", "J")
+    val buttonBrand = ImmutableFieldReference(scheme, "F", "J")
+    val onColor = ImmutableFieldReference(scheme, "q", "J")
+    val isLight = ImmutableFieldReference(scheme, "a", "Z")
+    val setAlpha = "Landroidx/compose/ui/graphics/z;->c(FJ)J"
+    val setFill = "Landroidx/compose/foundation/p;->j(${modifier}JLandroidx/compose/ui/graphics/h1;)$modifier"
+    fun resolve(descriptor: String) = requireExactlyOne("Stock XDS accent consumer $descriptor",
+        mutableClassDefBy(descriptor.substringBefore("->")).methods.filter { it.toString() == descriptor })
+    fun MutableMethod.findRead(field: FieldReference) = requireExactlyOne("Stock XDS accent read $field in $this",
+        instructions.indices.filter { index ->
+            instructions[index].opcode == Opcode.IGET_WIDE &&
+                instructions[index].getReference<FieldReference>()?.toString() == field.toString()
+        })
+    fun MutableMethod.hasInvoke(index: Int, descriptor: String, color: Int): Boolean {
+        val instruction = instructions.getOrNull(index) as? FiveRegisterInstruction ?: return false
+        return instruction.opcode == Opcode.INVOKE_STATIC && instruction.registerD == color &&
+            instruction.registerE == color + 1 && instruction.getReference<MethodReference>()?.toString() == descriptor
+    }
+    fun tintBeforeAlpha(descriptor: String, color: Int, receiver: Int, alphaOffset: Int, tag: String?) {
+        val method = resolve(descriptor)
+        val read = method.findRead(fgBrand)
+        val instruction = method.instructions[read] as TwoRegisterInstruction
+        if (instruction.registerA != color || instruction.registerB != receiver ||
+            !method.hasInvoke(read + alphaOffset, setAlpha, color) ||
+            !method.hasOnlyFallThroughInto(read + 1) ||
+            tag != null && method.instructions.none { it.getReference<StringReference>()?.string == tag }
+        ) throw PatchException("Stock highlighted XDS control moved in $descriptor")
+        method.insertHook(read + 1, relocateBranchTargets = false) {
+            invokeStatic(methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->uiStockBlueAccent(J)J"), color, color + 1)
+            moveResult(color, "J")
+        }
+    }
+    tintBeforeAlpha("Lcom/x/broadcast/controls/a1;->c(Ljava/lang/String;Z$FUNCTION0_DESCRIPTOR${composer}I)V",
+        8, 4, 2, "live_chat_toolbar_reaction-")
+    tintBeforeAlpha("Lcom/x/notifications/tab/unread/c;->a(Lcom/x/urt/scroll/w;ZLandroidx/compose/foundation/layout/d3;${modifier}Z${composer}I)V",
+        2, 2, 1, null)
+
+    val offline = resolve("Lcom/x/offline/hub/ui/a;->M(F${composer}I)V")
+    val offlineRead = offline.findRead(fgBrand)
+    val offlineColor = offline.instructions[offlineRead] as TwoRegisterInstruction
+    if (offlineColor.registerA != 1 || offlineColor.registerB != 1 ||
+        !offline.hasInvoke(offlineRead + 1, setFill, 1) ||
+        !offline.hasOnlyFallThroughInto(offlineRead) || !offline.hasOnlyFallThroughInto(offlineRead + 1)
+    ) throw PatchException("Stock offline progress foreground moved")
+    val offlineHook = offline.insertHook(offlineRead, excludedRegisters = setOf(1, 2), relocateBranchTargets = false) {
+        val light = scratchRegister(RegisterLimit.FOUR_BIT)
+        iget(light, 1, isLight)
+        iget(1, 1, fgBrand)
+        invokeStatic(methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->xdsIndicatorAccent(ZJ)J"), light, 1, 2)
+        moveResult(1, "J")
+    }
+    offline.removeAuditedXdsRead(offlineHook.lastIndex + 1, fgBrand, 1, 1)
+
+    fun pairedBrandButton(descriptor: String, color: Int, receiver: Int, foreground: Int, drawOffset: Int?, tag: String?) {
+        val method = resolve(descriptor)
+        val fill = method.findRead(buttonBrand)
+        val label = method.findRead(onColor)
+        val fillLoad = method.instructions[fill] as TwoRegisterInstruction
+        val labelLoad = method.instructions[label] as TwoRegisterInstruction
+        if (fillLoad.registerA != color || fillLoad.registerB != receiver || labelLoad.registerA != foreground ||
+            !method.hasOnlyFallThroughInto(fill) || !method.hasOnlyFallThroughInto(fill + 1) ||
+            drawOffset != null && !method.hasInvoke(fill + drawOffset, setFill, color) ||
+            tag != null && (label <= fill || method.instructions.none { it.getReference<StringReference>()?.string == tag })
+        ) throw PatchException("Stock paired brand button moved in $descriptor")
+        val inserted = method.insertHook(fill,
+            excludedRegisters = setOf(color, color + 1, receiver), relocateBranchTargets = false) {
+            val flag = scratchRegister(RegisterLimit.FOUR_BIT)
+            val labelIsWhite = scratchRegister(RegisterLimit.FOUR_BIT)
+            val carrier = if (receiver in color..(color + 1)) {
+                move(flag, receiver, "Ljava/lang/Object;")
+                flag
+            } else receiver
+            iget(color, carrier, onColor)
+            invokeStatic(methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->xdsWhiteForeground(J)Z"), color, color + 1)
+            moveResult(labelIsWhite, "Z")
+            iget(color, carrier, buttonBrand)
+            iget(flag, carrier, isLight)
+            invokeStatic(methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->xdsCompositeFill(ZZJ)J"),
+                flag, labelIsWhite, color, color + 1)
+            moveResult(color, "J")
+        }
+        method.removeAuditedXdsRead(inserted.lastIndex + 1, buttonBrand, color, receiver)
+    }
+    // Stock "Upgrade" uses buttonBrand. The separate "Subscribe" branch uses another role.
+    pairedBrandButton("Lcom/x/broadcast/controls/f3;->f(Lcom/x/broadcast/controls/f1;$FUNCTION0_DESCRIPTOR${composer}I)V",
+        12, 3, 11, null, "live_chat_upsell_cta")
+    // The component's same branch selects the brand fill and on-color text. Other button kinds keep both roles.
+    pairedBrandButton("Lcom/x/xds/components/j;->c(Lkotlinx/collections/immutable/d;$modifier${composer}I)V",
+        13, 13, 5, 3, null)
+}
+
+private fun MutableMethod.removeAuditedXdsRead(index: Int, field: FieldReference, color: Int, receiver: Int) {
+    val original = instructions.getOrNull(index) as? TwoRegisterInstruction
+    if (original == null || original.opcode != Opcode.IGET_WIDE || original.registerA != color ||
+        original.registerB != receiver || original.getReference<FieldReference>()?.toString() != field.toString()
+    ) throw PatchException("Expected the original audited XDS load after hook in $this")
+    implementation!!.removeInstruction(index)
 }
 
 private fun Method.isSameMethodAs(other: Method): Boolean =

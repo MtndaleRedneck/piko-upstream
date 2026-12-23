@@ -18,6 +18,7 @@ import app.morphe.extension.crimera.settings.SettingsRegistry;
 import app.morphe.extension.crimera.ui.ButtonView;
 import app.morphe.extension.crimera.ui.DialogView;
 import app.morphe.extension.shared.StringRef;
+import app.morphe.extension.newx.ui.Theme;
 import app.morphe.extension.shared.Utils;
 import app.morphe.extension.shared.settings.StringSetting;
 
@@ -324,10 +325,11 @@ public final class CharcoalThemeChooser {
                 .setTitle(StringRef.str("piko_newx_restart_title"))
                 .setSubtitle(StringRef.str("piko_newx_restart_summary"));
         dialog.getDialog().setCanceledOnTouchOutside(true);
-        ButtonView cancel = new ButtonView(activity, ButtonView.ButtonStyle.TEXT,
+        Context accentContext = Theme.accentPreviewContext(activity, pendingAccents(baseStyle()));
+        ButtonView cancel = new ButtonView(accentContext, ButtonView.ButtonStyle.TEXT,
                 StringRef.str("piko_newx_settings_cancel"));
         cancel.setOnClickListener(ignored -> dialog.dismiss());
-        ButtonView restart = new ButtonView(activity, ButtonView.ButtonStyle.FILLED,
+        ButtonView restart = new ButtonView(accentContext, ButtonView.ButtonStyle.FILLED,
                 StringRef.str("piko_newx_restart_now"));
         restart.setOnClickListener(ignored -> {
             dialog.dismiss();
