@@ -18,7 +18,6 @@ import app.crimera.patches.newx.utils.Constants.FONT_CLASS
 import app.crimera.patches.newx.utils.Constants.FONT_UPDATE_DESCRIPTOR
 import app.crimera.bytecode.insertHook
 import app.crimera.bytecode.methodReference
-import app.crimera.patches.common.requireExactlyOne
 import app.crimera.patches.common.scopedMatchAll
 import app.crimera.patches.common.scopedMatchAllOrNull
 import app.morphe.patcher.Fingerprint
@@ -50,17 +49,19 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
  * calling `Paint.setTypeface`. Sibling callers in that prefix (font resolution helpers,
  * MetricAffectingSpan updates) are not constructors, so exactly one match is expected.
  */
-private object ComposeParagraphTypefaceFingerprint : Fingerprint(
-    definingClass = "androidx/compose/ui/text",
-    name = "<init>",
-    returnType = "V",
-    filters =
-        listOf(
-            methodCall(
-                smali = "Landroid/graphics/Paint;->setTypeface(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;",
+private val composeParagraphTypefaceFingerprint by lazy {
+    Fingerprint(
+        definingClass = "androidx/compose/ui/text",
+        name = "<init>",
+        returnType = "V",
+        filters =
+            listOf(
+                methodCall(
+                    smali = "Landroid/graphics/Paint;->setTypeface(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;",
+                ),
             ),
-        ),
-)
+    )
+}
 
 /**
  * Matches Compose's MetricAffectingSpan typeface updates. These run after paragraph
@@ -118,18 +119,6 @@ private fun MutableMethod.insertEmojiProcessingHook(
     }
 }
 
-private fun MutableMethod.replaceSetTypeface(index: Int, label: String) {
-    val instruction = instructions.getOrNull(index)
-    if (instruction?.opcode != Opcode.INVOKE_VIRTUAL) {
-        throw PatchException("$label typeface anchor is not invoke-virtual")
-    }
-    val invoke = instruction as Instruction35c
-    replaceInstruction(
-        index,
-        "invoke-static {v${invoke.registerC}, v${invoke.registerD}}, $FONT_UPDATE_DESCRIPTOR->applyTypeface(Landroid/graphics/Paint;Landroid/graphics/Typeface;)V",
-    )
-}
-
 @Suppress("unused")
 val customFontPatch =
     patch(
@@ -144,52 +133,52 @@ val customFontPatch =
             category(Categories.APPEARANCE) {
                 group(
                     id = "newx.appearance.fonts",
-                    strings = settingStrings("piko_newx_font_title", summary = "piko_newx_font_summary"),
+                    strings = settingStrings("piko_newx_font"),
                     iconResourceName = "ic_vector_text_size",
                     order = 200,
                 ) {
                     toggle(
                         id = "newx.content.system_font.enabled",
-                        strings = settingStrings("piko_newx_system_font_title", summary = "piko_newx_system_font_summary"),
+                        strings = settingStrings("piko_newx_system_font"),
                         order = 50,
                         defaultValue = true,
                         rebootApp = true,
                     )
                     toggle(
                         id = "newx.content.custom_font.enabled",
-                        strings = settingStrings("piko_newx_custom_font_title", summary = "piko_newx_custom_font_summary"),
+                        strings = settingStrings("piko_newx_custom_font"),
                         order = 100,
                         defaultValue = false,
                         rebootApp = true,
                     )
                     action(
                         id = "newx.content.custom_font.add",
-                        strings = settingStrings("piko_newx_add_font_title", summary = "piko_newx_add_font_summary"),
+                        strings = settingStrings("piko_newx_add_font"),
                         order = 110,
                         handlerClassDescriptor = "$FONT_CLASS\$AddFontAction;",
                     )
                     action(
                         id = "newx.content.custom_font.delete",
-                        strings = settingStrings("piko_newx_delete_font_title"),
+                        strings = settingStrings("piko_newx_delete_font", summary = false),
                         order = 120,
                         handlerClassDescriptor = "$FONT_CLASS\$DeleteFontAction;",
                     )
                     toggle(
                         id = "newx.content.custom_emoji_font.enabled",
-                        strings = settingStrings("piko_newx_custom_emoji_font_title", summary = "piko_newx_custom_emoji_font_summary"),
+                        strings = settingStrings("piko_newx_custom_emoji_font"),
                         order = 200,
                         defaultValue = false,
                         rebootApp = true,
                     )
                     action(
                         id = "newx.content.custom_emoji_font.add",
-                        strings = settingStrings("piko_newx_add_emoji_font_title", summary = "piko_newx_add_emoji_font_summary"),
+                        strings = settingStrings("piko_newx_add_emoji_font"),
                         order = 210,
                         handlerClassDescriptor = "$FONT_CLASS\$AddEmojiFontAction;",
                     )
                     action(
                         id = "newx.content.custom_emoji_font.delete",
-                        strings = settingStrings("piko_newx_delete_emoji_font_title"),
+                        strings = settingStrings("piko_newx_delete_emoji_font", summary = false),
                         order = 220,
                         handlerClassDescriptor = "$FONT_CLASS\$DeleteEmojiFontAction;",
                     )
@@ -198,10 +187,14 @@ val customFontPatch =
         }
 
         execute {
-            val paragraphMatch = requireExactlyOne(
-                "NewX Compose paragraph typeface anchor",
-                ComposeParagraphTypefaceFingerprint.scopedMatchAll(),
-            ) { it.originalMethod.toString() }
+            val paragraphMatches = composeParagraphTypefaceFingerprint.scopedMatchAll()
+            if (paragraphMatches.size != 1) {
+                throw PatchException(
+                    "Expected one NewX Compose paragraph typeface anchor, found " +
+                        paragraphMatches.joinToString { it.originalMethod.toString() },
+                )
+            }
+            val paragraphMatch = paragraphMatches.single()
             val paragraphMethod = paragraphMatch.method
             if (paragraphMethod.name != "<init>" ||
                 paragraphMethod.parameterTypes.size < 6 ||
@@ -209,32 +202,59 @@ val customFontPatch =
             ) {
                 throw PatchException(
                     "NewX compose paragraph typeface anchor is not the expected intrinsics " +
-                        "constructor: $paragraphMethod",
+                        "constructor: ${paragraphMethod}",
                 )
             }
-            paragraphMethod.replaceSetTypeface(
-                paragraphMatch.instructionMatches.last().index,
-                "NewX compose paragraph",
+            val applyTypefaceReference =
+                methodReference("$FONT_UPDATE_DESCRIPTOR->applyTypeface(Landroid/graphics/Paint;Landroid/graphics/Typeface;)V")
+            val setTypefaceIndex = paragraphMatch.instructionMatches.last().index
+            val setTypeface = paragraphMethod.instructions.getOrNull(setTypefaceIndex)
+            if (setTypeface?.opcode != Opcode.INVOKE_VIRTUAL) {
+                throw PatchException("NewX compose paragraph typeface anchor is not invoke-virtual")
+            }
+            val register = setTypeface as Instruction35c
+            paragraphMethod.replaceInstruction(
+                setTypefaceIndex,
+                """
+                invoke-static {v${register.registerC}, v${register.registerD}}, $FONT_UPDATE_DESCRIPTOR->applyTypeface(Landroid/graphics/Paint;Landroid/graphics/Typeface;)V
+                """.trimIndent(),
             )
 
             val spanMatches = ComposeSpanTypefaceFingerprint.scopedMatchAllOrNull().orEmpty()
-            val spanMethodNames = spanMatches.map { it.originalMethod.name }.toSet()
+            val spanMethodNames = spanMatches.map { it.method.name }.toSet()
             if (spanMatches.size != 2 || spanMethodNames != setOf("updateDrawState", "updateMeasureState")) {
                 throw PatchException(
                     "Expected Compose typeface span draw/measure anchors, found " +
-                        spanMatches.joinToString { it.originalMethod.toString() },
+                        spanMatches.joinToString { it.method.toString() },
                 )
             }
             spanMatches.forEach { match ->
-                match.method.replaceSetTypeface(match.instructionMatches.single().index, "Compose typeface span")
+                val spanMethod = match.method
+                val spanTypefaceIndex = match.instructionMatches.single().index
+                val spanTypeface = spanMethod.instructions.getOrNull(spanTypefaceIndex)
+                if (spanTypeface?.opcode != Opcode.INVOKE_VIRTUAL) {
+                    throw PatchException("Compose typeface span anchor is not invoke-virtual")
+                }
+                val spanRegister = spanTypeface as Instruction35c
+                spanMethod.replaceInstruction(
+                    spanTypefaceIndex,
+                    """
+                    invoke-static {v${spanRegister.registerC}, v${spanRegister.registerD}}, $FONT_UPDATE_DESCRIPTOR->applyTypeface(Landroid/graphics/Paint;Landroid/graphics/Typeface;)V
+                    """.trimIndent(),
+                )
             }
 
-            val emojiIndex = requireExactlyOne(
-                "Compose EmojiCompat processing call",
+            val emojiCalls =
                 paragraphMethod.instructions.withIndex().filter { (_, instruction) ->
                     isComposeEmojiProcessingCall(instruction)
-                },
-            ) { "${it.index}:${it.value}" }.index
+                }
+            if (emojiCalls.size != 1) {
+                throw PatchException(
+                    "Expected one Compose EmojiCompat processing call, found " +
+                        emojiCalls.joinToString { "${it.index}:${it.value}" },
+                )
+            }
+            val (emojiIndex, emojiInstruction) = emojiCalls.single()
             val emojiResultInstruction = paragraphMethod.instructions.getOrNull(emojiIndex + 1)
             if (emojiResultInstruction?.opcode != Opcode.MOVE_RESULT_OBJECT) {
                 throw PatchException("Compose EmojiCompat call is not followed by move-result-object")
@@ -253,15 +273,21 @@ val customFontPatch =
                 )
             }
             // The first ordered check is the merge boundary; the second is the continuation check.
+            // newx-resolver-lint: allow raw-first because bytecode order selects the merge boundary
             val mergeIndex = mergeCandidates.first().index
-            val bypassIndex = requireExactlyOne(
-                "raw-text Compose emoji bypass",
+            val bypassCandidates =
                 paragraphMethod.instructions.withIndex().filter { (index, instruction) ->
                     if (index !in (emojiIndex + 2) until mergeIndex) return@filter false
                     if (instruction.opcode != Opcode.MOVE_OBJECT) return@filter false
                     (instruction as? TwoRegisterInstruction)?.registerA == emojiResultRegister
-                },
-            ) { "${it.index}:${it.value}" }.index
+                }
+            if (bypassCandidates.size != 1) {
+                throw PatchException(
+                    "Expected one raw-text Compose emoji bypass, found " +
+                        bypassCandidates.joinToString { "${it.index}:${it.value}" },
+                )
+            }
+            val bypassIndex = bypassCandidates.single().index
             // Both hooks rewrite the same emoji-result register at two points on the merge path.
             // The later index is inserted first: the earlier insertion would shift it by two.
             paragraphMethod.insertEmojiProcessingHook(bypassIndex + 1, emojiResultRegister)

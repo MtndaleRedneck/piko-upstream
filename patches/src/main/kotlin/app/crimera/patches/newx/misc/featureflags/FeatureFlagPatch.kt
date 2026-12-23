@@ -66,7 +66,13 @@ private object NewXFeatureSwitchRepositoryFingerprint : Fingerprint(
     },
 )
 
-private data class FeatureSwitchAccessor(
+private data class FeatureSwitchRepositoryResolution(
+    val descriptor: String,
+    val accessors: List<FeatureSwitchAccessor>,
+    val lookupMethod: Method?,
+)
+
+internal data class FeatureSwitchAccessor(
     val typeName: String,
     val parameterTypes: List<String>,
     val returnType: String,
@@ -148,21 +154,21 @@ val featureFlagPatch =
                 group(Groups.FEATURE_SWITCHES) {
                     customScreen(
                         id = "newx.advanced.feature_switches.manage",
-                        strings = settingStrings("piko_newx_feature_switch_manage_title", summary = "piko_newx_feature_switch_manage_summary"),
+                        strings = settingStrings("piko_newx_feature_switch_manage"),
                         order = 100,
                         fragmentClassDescriptor =
                             "Lapp/morphe/extension/newx/featureswitches/FeatureSwitchFragment;",
                     )
                     action(
                         id = "newx.advanced.feature_switches.import",
-                        strings = settingStrings("piko_newx_feature_switch_import_title", summary = "piko_newx_feature_switch_import_summary"),
+                        strings = settingStrings("piko_newx_feature_switch_import"),
                         order = 200,
                         handlerClassDescriptor =
                             "$FEATURE_SWITCH_IMPORT_EXPORT_DESCRIPTOR\$ImportAction;",
                     )
                     action(
                         id = "newx.advanced.feature_switches.export",
-                        strings = settingStrings("piko_newx_feature_switch_export_title", summary = "piko_newx_feature_switch_export_summary"),
+                        strings = settingStrings("piko_newx_feature_switch_export"),
                         order = 300,
                         handlerClassDescriptor =
                             "$FEATURE_SWITCH_IMPORT_EXPORT_DESCRIPTOR\$ExportAction;",
@@ -181,22 +187,27 @@ val featureFlagPatch =
                 label = "private NewX server-backed feature-switch lookup in ${repositoryClass.type}",
                 candidates = repositoryClass.methods.privateServerLookupMethods(),
             )
-            val repository = mutableClassDefBy(repositoryClass.type)
-            FEATURE_SWITCH_ACCESSORS.forEach { accessor ->
+            val repositoryResolution = FeatureSwitchRepositoryResolution(
+                descriptor = repositoryClass.type,
+                accessors = FEATURE_SWITCH_ACCESSORS,
+                lookupMethod = lookupMethod,
+            )
+            val repository = mutableClassDefBy(repositoryResolution.descriptor)
+            repositoryResolution.accessors.forEach { accessor ->
                 val matches = resolveAccessorMethods(
                     methods = repository.methods,
                     accessor = accessor,
-                    lookupMethod = lookupMethod,
+                    lookupMethod = repositoryResolution.lookupMethod,
                 )
                 matches.forEach { it.cloneParameters().hookReturns(accessor) }
             }
         }
     }
 
-private fun resolveAccessorMethods(
+internal fun resolveAccessorMethods(
     methods: Collection<MutableMethod>,
     accessor: FeatureSwitchAccessor,
-    lookupMethod: Method,
+    lookupMethod: Method?,
 ): List<MutableMethod> {
     val serverMatch = requireExactlyOne(
         label = "NewX ${accessor.typeName.lowercase()} server-backed feature-switch accessor",
@@ -212,7 +223,7 @@ private fun resolveAccessorMethods(
 private fun Collection<MutableMethod>.matching(
     accessor: FeatureSwitchAccessor,
     expectedMode: Boolean,
-    lookupMethod: Method,
+    lookupMethod: Method?,
 ) = filter { method ->
     AccessFlags.PUBLIC.isSet(method.accessFlags) &&
         !AccessFlags.STATIC.isSet(method.accessFlags) &&
@@ -228,8 +239,8 @@ private fun Collection<MutableMethod>.matching(
  * to the call.
  */
 private fun Method.hasFeatureSwitchLookup(
-    expectedMode: Boolean,
-    lookupMethod: Method,
+    expectedMode: Boolean?,
+    lookupMethod: Method?,
 ): Boolean {
     val methodInstructions = implementation?.instructions?.toList().orEmpty()
     val lookupCalls = methodInstructions.mapIndexedNotNull { index, instruction ->
@@ -247,7 +258,7 @@ private fun Method.hasFeatureSwitchLookup(
         val reference = instruction.getReference<MethodReference>() ?: return@mapIndexedNotNull null
         if (reference.parameterTypes.map(CharSequence::toString) != listOf(STRING_TYPE, "Z") ||
             reference.returnType != OBJECT_TYPE ||
-            !reference.matches(lookupMethod)
+            (lookupMethod != null && !reference.matches(lookupMethod))
         ) {
             return@mapIndexedNotNull null
         }
@@ -261,7 +272,7 @@ private fun Method.hasFeatureSwitchLookup(
         }
         val mode = modeLiteralReaching(methodInstructions, index, arguments[2])
             ?: return@mapIndexedNotNull null
-        if (mode != if (expectedMode) 1 else 0) {
+        if (expectedMode != null && mode != if (expectedMode) 1 else 0) {
             return@mapIndexedNotNull null
         }
         if (methodInstructions.getOrNull(index + 1)?.opcode != Opcode.MOVE_RESULT_OBJECT) {

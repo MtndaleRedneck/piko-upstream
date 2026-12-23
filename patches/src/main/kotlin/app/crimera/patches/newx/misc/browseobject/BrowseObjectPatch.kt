@@ -30,7 +30,7 @@ val newXBrowseObjectPatch =
                 group(Groups.DEBUG_TOOLS) {
                     toggle(
                         id = "newx.content.browse_tweet_object",
-                        strings = settingStrings("piko_newx_browse_tweet_object_title", summary = "piko_newx_browse_tweet_object_summary"),
+                        strings = settingStrings("piko_newx_browse_tweet_object"),
                         order = 100,
                         defaultValue = true,
                     )

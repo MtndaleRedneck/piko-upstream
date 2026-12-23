@@ -1,12 +1,12 @@
 package app.crimera.patches.newx.misc.navbar
 
+import app.crimera.patches.newx.utils.DetachedNewXMethodBatch
 import app.crimera.patches.newx.utils.unsupportedOnMount
 import app.crimera.patches.newx.misc.drawer.DrawerItemModel
 import app.crimera.patches.newx.misc.drawer.mutableMethod
-import app.crimera.patches.newx.misc.drawer.resolvedDrawerItemModel
+import app.crimera.patches.newx.misc.drawer.requireDrawerItemModel
 import app.crimera.patches.newx.misc.drawer.toJavaClassName
 import app.crimera.patches.newx.misc.extension.newXExtensionPatch
-import app.crimera.patches.newx.misc.inlineactions.parameterRegister
 import app.crimera.patches.newx.settings.Categories
 import app.crimera.patches.settings.SettingsRegistrationState
 import app.crimera.patches.settings.choice
@@ -24,7 +24,7 @@ import app.crimera.patches.common.resolveIntegerLiteralOnCurrentPath
 import app.crimera.patches.common.scopedMatchAll
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.classDefBy
+import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.resource.ResourceType
@@ -56,7 +56,7 @@ private const val OVERRIDE_ICON_DESCRIPTOR =
 private const val OVERRIDE_LABEL_DESCRIPTOR =
     "$NAV_BAR_REPLACEMENT_DESCRIPTOR->overrideLabel($OBJECT_DESCRIPTOR$STRING_DESCRIPTOR)$STRING_DESCRIPTOR"
 private const val SHOULD_CLEAR_BADGE_DESCRIPTOR =
-    "$NAV_BAR_REPLACEMENT_DESCRIPTOR->shouldClearBadge($OBJECT_DESCRIPTOR)Z"
+    "$NAV_BAR_REPLACEMENT_DESCRIPTOR->shouldClearBadge($OBJECT_DESCRIPTOR$OBJECT_DESCRIPTOR)Z"
 private const val REGISTER_DESTINATION_DESCRIPTOR =
     "$NAV_BAR_CATALOG_DESCRIPTOR->registerDestination($STRING_DESCRIPTOR$INT_DESCRIPTOR$OBJECT_DESCRIPTOR$INT_DESCRIPTOR)V"
 private const val REGISTER_TAB_DESCRIPTOR =
@@ -123,7 +123,7 @@ val customizeNewXNavBarPatch =
         newXCustomScreen(
             id = "newx.navigation.editor",
             category = Categories.NAVIGATION,
-            strings = settingStrings("piko_newx_nav_editor_title", summary = "piko_newx_nav_editor_summary"),
+            strings = settingStrings("piko_newx_nav_editor"),
             order = 100,
             fragmentClassDescriptor = NAV_BAR_EDITOR_DESCRIPTOR,
             iconResourceName = "ic_vector_bulleted_list",
@@ -132,7 +132,7 @@ val customizeNewXNavBarPatch =
         newXMultiChoice(
             id = "newx.content.hidden_navbar_badges",
             category = Categories.NAVIGATION,
-            strings = settingStrings("piko_newx_nav_badges_title", summary = "piko_newx_nav_badges_summary"),
+            strings = settingStrings("piko_newx_nav_badges"),
             order = 110,
             defaultValue = emptySet(),
             visible = false,
@@ -144,25 +144,41 @@ val customizeNewXNavBarPatch =
             val tabDataMatch = requireExactlyOne("NewX tabData builder", tabDataMatches)
             val tabData = validateNewXNavBarTabData(tabDataMatch)
 
-            injectNavBarFilter(resolveNewXNavBarFilterTarget(tabDataMatch))
+            val filter = resolveNewXNavBarFilterTarget(tabDataMatch)
 
             // Destinations are drawer item classes mapped from DrawerItemModel.
-            val itemModel = resolvedDrawerItemModel()
+            val itemModel = requireDrawerItemModel()
             val destinations =
                 NAV_BAR_DESTINATIONS.mapNotNull { spec ->
+                    val hasPrimary = hasResourceId(ResourceType.STRING, spec.titleResourceName)
+                    val hasAlternate =
+                        spec.alternateTitleResourceName?.let { hasResourceId(ResourceType.STRING, it) } == true
+                    if (!hasPrimary && !hasAlternate) {
+                        if (spec.optional) return@mapNotNull null
+                        throw PatchException(
+                            "NewX required navigation destination title resource is missing: " +
+                                spec.titleResourceName,
+                        )
+                    }
                     resolveItemNavBarDestination(spec, itemModel)
                 }
             val contentTarget = resolveNavBarItemContent(tabData)
             val iconFields = destinations.map { it.iconField } + contentTarget.tabIconFields.values
             val iconDrawables = resolveIconDrawables(iconFields)
 
-            injectSettingsRegistrations(destinations, contentTarget.tabIconFields, iconDrawables)
-            injectItemClickCapture(itemModel)
-
             val tabDataConstructor = resolveTabDataValueConstructor(tabData.tabDataValueType)
-
-            resolveTabChangeMethods(tabData).forEach { it.injectReplacementGuard() }
-            contentTarget.injectReplacementOverride(tabDataConstructor)
+            val tabChanges = resolveTabChangeMethods(tabData).distinct()
+            val batch = DetachedNewXMethodBatch()
+            fun draft(method: MutableMethod) = batch.draft(mutableClassDefBy(method.definingClass), method)
+            injectNavBarFilter(filter.copy(method = draft(filter.method)))
+            injectItemClickCapture(itemModel, draft(itemModel.itemRenderer.mutableMethod()))
+            tabChanges.forEach { draft(it).injectReplacementGuard() }
+            val content = contentTarget.method
+            val contentDraft = batch.draft(mutableClassDefBy(content.definingClass), content, contentTarget.detachedCapturedMethod)
+            contentTarget.copy(method = contentDraft).injectReplacementOverride(tabDataConstructor)
+            batch.commit {
+                injectSettingsRegistrations(destinations, contentTarget.tabIconFields, iconDrawables)
+            }
         }
     }
 
@@ -170,7 +186,7 @@ val customizeNewXNavBarPatch =
  * Filters and reorders the tab map before the landing component consumes it. The extension reads
  * the editor-managed order and hidden items from its own settings.
  */
-private fun injectNavBarFilter(target: TabDataFilterTarget) {
+internal fun injectNavBarFilter(target: TabDataFilterTarget) {
     if (target.tabDataRegister > 0xff) {
         throw PatchException(
             "NewX tabData register v${target.tabDataRegister} exceeds the 8-bit " +
@@ -224,7 +240,7 @@ private fun MutableMethod.injectReplacementGuard() {
  * The receiver cannot be read at the render call either: the compiler reuses parameter registers
  * for the icon and label there, so it is preserved in an unused local at method entry.
  */
-private fun NavBarItemContentTarget.injectReplacementOverride(tabDataConstructor: MethodReference) {
+internal fun NavBarItemContentTarget.injectReplacementOverride(tabDataConstructor: MethodReference) {
     if (tabDataConstructor.parameterTypes.any { it == "J" || it == "D" }) {
         throw PatchException("NewX tab data replacement does not support wide parameters")
     }
@@ -239,19 +255,22 @@ private fun NavBarItemContentTarget.injectReplacementOverride(tabDataConstructor
         val instanceRegister = scratchRegister()
         val workRegister = scratchRegister()
 
-        // Direct content keeps the tab in navigationRegister; move into workRegister for invoke-static.
+        // Captured content keeps its receiver in a high local; direct content keeps the tab itself.
         move(workRegister, navigationRegister, OBJECT_DESCRIPTOR)
+        navigationField?.let { iget(workRegister, workRegister, it) }
         invokeStatic(methodReference(OVERRIDE_ICON_DESCRIPTOR), workRegister, iconRegister)
         moveResult(workRegister, iconType)
         checkCast(workRegister, iconType)
         move(iconRegister, workRegister, OBJECT_DESCRIPTOR)
 
         move(workRegister, navigationRegister, OBJECT_DESCRIPTOR)
+        navigationField?.let { iget(workRegister, workRegister, it) }
         invokeStatic(methodReference(OVERRIDE_LABEL_DESCRIPTOR), workRegister, labelRegister)
         moveResult(labelRegister, STRING_DESCRIPTOR)
 
         move(workRegister, navigationRegister, OBJECT_DESCRIPTOR)
-        invokeStatic(methodReference(SHOULD_CLEAR_BADGE_DESCRIPTOR), workRegister)
+        navigationField?.let { iget(workRegister, workRegister, it) }
+        invokeStatic(methodReference(SHOULD_CLEAR_BADGE_DESCRIPTOR), workRegister, tabDataValueRegister)
         moveResult(workRegister, "Z")
         ifEqz(workRegister, Target.Original)
 
@@ -264,6 +283,14 @@ private fun NavBarItemContentTarget.injectReplacementOverride(tabDataConstructor
         )
         move(tabDataValueRegister, instanceRegister, OBJECT_DESCRIPTOR)
     }
+
+    // Preserve the receiver before the compiler reuses the parameter registers for the icon and
+    // the resolved label. Inserted last so the renderer call index above stayed valid.
+    if (navigationField != null) {
+        method.insertHook(index = 0, relocateBranchTargets = false) {
+            move(navigationRegister, method.p0Register, OBJECT_DESCRIPTOR)
+        }
+    }
 }
 
 /**
@@ -273,7 +300,7 @@ private fun NavBarItemContentTarget.injectReplacementOverride(tabDataConstructor
 private fun resolveItemNavBarDestination(
     spec: NavBarDestinationSpec,
     model: DrawerItemModel,
-): ResolvedNavBarDestination? {
+): ResolvedNavBarDestination {
     val primaryTitleResourceId =
         if (hasResourceId(ResourceType.STRING, spec.titleResourceName)) {
             resourceId(ResourceType.STRING, spec.titleResourceName)
@@ -284,13 +311,12 @@ private fun resolveItemNavBarDestination(
         spec.alternateTitleResourceName
             ?.takeIf { hasResourceId(ResourceType.STRING, it) }
             ?.let { resourceId(ResourceType.STRING, it) }
-    val titleResourceId = primaryTitleResourceId ?: alternateTitleResourceId
-    if (titleResourceId == null) {
-        if (spec.optional) return null
-        throw PatchException(
-            "NewX required navigation destination title resource is missing: ${spec.titleResourceName}",
-        )
-    }
+    val titleResourceId =
+        primaryTitleResourceId
+            ?: alternateTitleResourceId
+            ?: throw PatchException(
+                "NewX required navigation destination title resource is missing: ${spec.titleResourceName}",
+            )
     val titleResourceIds = listOfNotNull(primaryTitleResourceId, alternateTitleResourceId).map(Long::toInt).distinct()
     val branches = titleResourceIds.flatMap(model::branchesWithTitle).distinctBy { it.itemType }
     if (branches.isEmpty()) {
@@ -318,10 +344,11 @@ private fun resolveItemNavBarDestination(
  * registered destinations. Entry registers are all free, so four-bit scratch registers suffice
  * for the non-range invoke.
  */
-private fun injectItemClickCapture(model: DrawerItemModel) {
-    val method = model.itemRenderer.mutableMethod()
-    val itemRegister = method.parameterRegister(model.itemParameterIndex)
-    val clickRegister = method.parameterRegister(model.clickParameterIndex)
+private fun injectItemClickCapture(model: DrawerItemModel, method: MutableMethod) {
+    val parameterWidths = method.parameterTypes.map { if (it == "J" || it == "D") 2 else 1 }
+    val firstParameterRegister = method.p0Register
+    val itemRegister = firstParameterRegister + parameterWidths.take(model.itemParameterIndex).sum()
+    val clickRegister = firstParameterRegister + parameterWidths.take(model.clickParameterIndex).sum()
     method.insertHook(
         index = 0,
         excludedRegisters = listOf(itemRegister, clickRegister),
@@ -366,7 +393,7 @@ private fun injectSettingsRegistrations(
 internal fun resolveIconDrawables(fields: Collection<FieldReference>): Map<String, Int> {
     val drawables = mutableMapOf<String, Int>()
     fields.groupBy { field -> field.definingClass }.forEach { (classType, classFields) ->
-        val iconClass = classDefBy(classType)
+        val iconClass = mutableClassDefBy(classType)
         val initializers =
             iconClass.methods.filter { method ->
                 method.name == "<clinit>" && method.parameterTypes.isEmpty() && method.returnType == "V"
@@ -386,8 +413,7 @@ internal fun resolveIconDrawables(fields: Collection<FieldReference>): Map<Strin
 }
 
 /** Maps each resolved static icon field to its drawable resource id. */
-private fun com.android.tools.smali.dexlib2.iface.Method.resolveIconDrawableMap(iconType: String): Map<String, Int> {
-    val instructions = implementation?.instructions?.toList().orEmpty()
+internal fun MutableMethod.resolveIconDrawableMap(iconType: String): Map<String, Int> {
     val drawables = linkedMapOf<String, Int>()
     var allocationRegister: Int? = null
     var drawableResource: Int? = null

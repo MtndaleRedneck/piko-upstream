@@ -7,17 +7,26 @@ import app.crimera.patches.settings.injectRead
 import app.crimera.patches.settings.settingStrings
 import app.crimera.patches.newx.settings.newXToggle
 import app.crimera.patches.newx.utils.Constants.COMPATIBILITY_NEW_X
-import app.crimera.patches.common.declaredParameterRegister
 import app.crimera.patches.common.hasComposeShape
 import app.crimera.patches.common.parameterDescriptors
 import app.crimera.patches.common.requireAtMostOne
 import app.crimera.patches.common.requireExactlyOne
+import app.crimera.patches.common.scopedMatchAll
+import app.crimera.patches.common.scopedMatchAllOrNull
+import app.crimera.patches.newx.misc.inlineactions.parameterRegister
+import app.morphe.patcher.extensions.InstructionExtensions.instructions
+import app.morphe.patcher.methodCall
+import app.morphe.patcher.util.getReference
+import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import app.morphe.patcher.Fingerprint
 import app.crimera.bytecode.Target
 import app.crimera.bytecode.insertHook
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.string
+import app.morphe.patcher.util.p0Register
 
 private const val HOME_STATE_SCOPE = "Lcom/x/home/"
 private const val HOME_TABBED_SCOPE = "Lcom/x/home/tabbed/"
@@ -45,7 +54,7 @@ private fun homeNavStateParameterIndex(parameters: List<String>): Int? {
 }
 
 private object NewXHomeTabbedScaffoldClassFingerprint : Fingerprint(
-    definingClass = HOME_TABBED_SCOPE,
+    definingClass = "Lcom/x/home/tabbed/",
     returnType = "V",
     filters =
         listOf(
@@ -62,6 +71,7 @@ private object NewXHomeTabbedScaffoldClassFingerprint : Fingerprint(
  * header's only branch on it renders the upsell chip.
  */
 private object NewXHomeNavUpsellComposableFingerprint : Fingerprint(
+    classFingerprint = NewXHomeTabbedScaffoldClassFingerprint,
     returnType = "V",
     custom = { method, _ ->
         val parameters = method.parameterDescriptors()
@@ -78,6 +88,33 @@ private object NewXHomeNavUpsellComposableFingerprint : Fingerprint(
     },
 )
 
+private const val PINNED_HOME = "Lcom/x/home/tabbed/a;"
+private const val HOME_CTA = "Lcom/x/home/f;"
+private const val FOLLOW_CTA = "Lcom/x/home/d;"
+private const val UPGRADE_CTA = "Lcom/x/home/e;"
+private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
+private const val MODIFIER = "Landroidx/compose/ui/Modifier;"
+private val pinnedCtaRouterShape = listOf("Z", FUNCTION0_DESCRIPTOR, HOME_CTA, FUNCTION0_DESCRIPTOR, COMPOSER, "I")
+private val pinnedCtaRenderShape = listOf(HOME_CTA, FUNCTION0_DESCRIPTOR, MODIFIER, COMPOSER, "I")
+
+private object PinnedHomeCtaHeader : Fingerprint(
+    definingClass = PINNED_HOME,
+    name = "o",
+    returnType = "V",
+    filters = listOf(
+        string("home_navigation_bar_title"),
+        methodCall(definingClass = PINNED_HOME, name = "n", parameters = pinnedCtaRouterShape, returnType = "V"),
+    ),
+)
+
+private object PinnedHomeCtaRouter : Fingerprint(
+    definingClass = PINNED_HOME,
+    name = "n",
+    parameters = pinnedCtaRouterShape,
+    returnType = "V",
+    filters = listOf(methodCall(definingClass = PINNED_HOME, name = "e", parameters = pinnedCtaRenderShape, returnType = "V")),
+)
+
 @Suppress("unused")
 val hidePremiumUpsellPatch =
     patch(
@@ -92,30 +129,59 @@ val hidePremiumUpsellPatch =
             newXToggle(
                 id = "newx.content.hide_premium_upsell",
                 category = Categories.CONTENT,
-                strings = settingStrings("piko_newx_hide_premium_upsell_title", summary = "piko_newx_hide_premium_upsell_summary"),
+                strings = settingStrings("piko_newx_hide_premium_upsell"),
                 order = 200,
                 defaultValue = true,
                 rebootApp = true,
             )
 
         execute {
-            // Multiple scaffold methods share the marker, but only one class owns the header.
-            val scaffold =
-                requireExactlyOne(
-                    label = "NewX home tabbed scaffold class",
-                    candidates = NewXHomeTabbedScaffoldClassFingerprint.matchAllClasses(),
-                )
+            val currentHeader = PinnedHomeCtaHeader.scopedMatchAllOrNull().orEmpty()
+            if (currentHeader.isNotEmpty()) {
+                requireExactlyOne("NewX pinned Home CTA header", currentHeader)
+                val currentRouter = requireExactlyOne("NewX pinned Home CTA router", PinnedHomeCtaRouter.scopedMatchAll())
+                val method = currentRouter.method
+                val state = method.parameterRegister(2)
+                val nativeNullGate = requireExactlyOne("NewX nullable CTA guard", method.instructions.indices.filter { i ->
+                    val ins = method.instructions[i]
+                    ins.opcode == Opcode.IF_EQZ && (ins as? OneRegisterInstruction)?.registerA == state
+                })
+                val follow = requireExactlyOne("NewX Follow CTA alternative", method.instructions.indices.filter { i ->
+                    val field = method.instructions[i].getReference<FieldReference>()
+                    field?.definingClass == FOLLOW_CTA && field.type == FOLLOW_CTA
+                })
+                val render = requireExactlyOne("NewX CTA renderer call", currentRouter.instructionMatches).index
+                if (state > 15 || nativeNullGate >= follow || follow >= render) {
+                    throw PatchException("NewX Home CTA state or guard changed")
+                }
+                val read = hidePremiumUpsell.injectRead(method = method, index = 0,
+                    excludedRegisters = listOf(state), registerConstraint = SettingReadRegisterConstraint.FOUR_BIT)
+                val liveState = method.parameterRegister(2)
+                if (liveState > 15 || liveState == read.register) throw PatchException("NewX Home CTA hook registers moved")
+                method.insertHook(index = read.nextIndex, relocateBranchTargets = false) {
+                    ifEqz(read.register, Target.Original)
+                    instanceOf(read.register, liveState, UPGRADE_CTA)
+                    ifEqz(read.register, Target.Original)
+                    constInt(liveState, 0)
+                }
+                return@execute
+            }
+            // Preserve the previous resolver for older signatures outside the pinned header path.
             val composeMatch =
                 requireExactlyOne(
                     label = "NewX home-nav upsell composable",
-                    candidates = NewXHomeNavUpsellComposableFingerprint.matchAll(scaffold),
+                    candidates = NewXHomeNavUpsellComposableFingerprint.scopedMatchAll(),
                 )
             composeMatch.method.apply {
                 // The fingerprint guarantees this register holds the nullable home-nav state.
                 val stateIndex =
                     homeNavStateParameterIndex(parameterDescriptors())
                         ?: throw PatchException("NewX home-nav upsell composable lost its state parameter")
-                val stateRegister = declaredParameterRegister(this, stateIndex)
+                val stateRegister =
+                    p0Register +
+                        parameterDescriptors().take(stateIndex).fold(0) { width, descriptor ->
+                            width + if (descriptor == "J" || descriptor == "D") 2 else 1
+                        }
                 val read =
                     hidePremiumUpsell.injectRead(
                         method = this,

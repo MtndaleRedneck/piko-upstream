@@ -43,6 +43,39 @@ public final class DynamicColorPalette {
     private static final String THEME_MATERIAL = "material";
     private static final String THEME_CONTRAST = "contrast";
     private static final String THEME_DIM = "dim";
+    private static final String THEME_AMOLED = "amoled_black";
+    private static final String THEME_CHARCOAL_DESIGN = "charcoal_design";
+    private static final String THEME_CHARCOAL_DARKER = "charcoal_darker";
+
+    public static final int CHARCOAL_BASE = 0;
+    public static final int CHARCOAL_SECONDARY = 1;
+    public static final int CHARCOAL_CARD = 2;
+    public static final int CHARCOAL_RAISED = 3;
+    public static final int CHARCOAL_DIVIDER = 4;
+    private static final int[] DESIGN_SURFACES = {0x1B1B1E, 0x232328, 0x26262D, 0x2E2E36, 0x3A3A43};
+    private static final int[] DARKER_SURFACES = {0x171719, 0x202024, 0x242429, 0x2C2C33, 0x383841};
+    private static volatile boolean charcoalAvailable;
+
+    /** Invoked during the shared settings load only on the verified NewX target. */
+    public static void registerCharcoalStyles() {
+        charcoalAvailable = true;
+    }
+    private static class ProcessStyle {
+        static final String VALUE = normalizeThemeStyle(
+                SettingsRegistry.getStringOrDefault(THEME_SETTING, THEME_CONTRAST)
+        );
+    }
+    // Both palettes share one snapshot of the restart-required picker selection.
+    private static class ProcessPicker {
+        private static final String OVERRIDE = CharcoalThemeChooser.pickerOverride();
+        static final String LIGHT = NativeDarkModePolicy.effectiveBackground(
+                NativeDarkModePolicy.lightStyle(ProcessStyle.VALUE, OVERRIDE, CharcoalThemeChooser.pickerLight()),
+                true, isSupported());
+        static final boolean ACCENTS = NativeDarkModePolicy.accents(ProcessStyle.VALUE, OVERRIDE, CharcoalThemeChooser.pickerAccents());
+        static final String DARK = NativeDarkModePolicy.effectiveBackground(
+                NativeDarkModePolicy.darkStyle(ProcessStyle.VALUE, OVERRIDE), false, isSupported());
+    }
+
     /** Framework equivalents of the 13-step ramp, indexed by NewX tone (primary100 .. primary0). */
     private static final String[] ACCENT_FRAMEWORK_NAMES = {
             "system_accent1_0", "system_accent1_10", "system_accent1_50", "system_accent1_100",
@@ -105,29 +138,176 @@ public final class DynamicColorPalette {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
     }
 
-    public static boolean isEnabled() {
-        return isSupported() && !useDimTheme() && !useDefaultTheme();
+    public static boolean isEnabled() { return !charcoalAvailable && dynamicStyle(themeStyle()); }
+
+    public static boolean isScheduledAccentEnabled() {
+        return charcoalAvailable && isSupported() && SettingsRegistry.isLoaded() && ProcessPicker.ACCENTS;
     }
 
-    /** Whether the theme chooser selected Material You system surfaces. */
-    public static boolean useMaterialBackground() {
-        return THEME_MATERIAL.equals(themeStyle());
+    public static boolean isAccentScaleEnabled() { return charcoalAvailable ? isScheduledAccentEnabled() : isEnabled(); }
+
+    public record NavigationAccent(String variant, long primary, long onPrimary) {}
+
+    interface NavigationRoleLookup {
+        long get(int role, boolean dark);
     }
 
-    /** Whether the theme chooser selected the classic static Dim theme. */
-    public static boolean useDimTheme() {
-        return THEME_DIM.equals(themeStyle());
+    static NavigationAccent resolveNavigationAccent(boolean enabled, boolean dark, NavigationRoleLookup lookup) {
+        if (!enabled) return null;
+        try {
+            return new NavigationAccent(dark ? "_dark" : "_light",
+                    lookup.get(PRIMARY, dark), lookup.get(ON_PRIMARY, dark));
+        } catch (Resources.NotFoundException | IllegalStateException ignored) {
+            return null;
+        }
     }
 
-    /** Whether the theme chooser selected the unmodified original NewX colors. */
-    public static boolean useDefaultTheme() {
-        return THEME_DEFAULT.equals(themeStyle());
+    public static NavigationAccent navigationAccent() {
+        if (!isScheduledAccentEnabled()) return null;
+        Context context = Utils.getContext();
+        if (context == null) return null;
+        return resolveNavigationAccent(true, TwitterTheme.isDarkModeActive(context), DynamicColorPalette::paletteColor);
     }
 
-    static String themeStyle() {
-        return normalizeThemeStyle(
-                SettingsRegistry.getStringOrDefault(THEME_SETTING, THEME_CONTRAST)
-        );
+    public static long navigationAccentColor(long original) {
+        return navigationAccentRole(original, false);
+    }
+
+    public static long navigationOnAccentColor(long original) {
+        return navigationAccentRole(original, true);
+    }
+
+    private static long navigationAccentRole(long original, boolean onPrimary) {
+        if ((original & COMPOSE_COLOR_SPACE_MASK) != 0) return original;
+        NavigationAccent accent = navigationAccent();
+        if (accent == null) return original;
+        return withNavigationAccentRgb(original, onPrimary ? accent.onPrimary() : accent.primary());
+    }
+
+    static long withNavigationAccentRgb(long original, long accent) {
+        return (original & 0xFF00000000000000L) | (accent & 0x00FFFFFF00000000L);
+    }
+
+    /** The new picker applies independent overlays to selected roles of the native palette. */
+    public static long scheduledColor(int token, boolean light, long original) {
+        if (!isSupported() || !SettingsRegistry.isLoaded()) return original;
+        String background = light ? lightStyle() : darkStyle();
+        boolean accent = switch (token) {
+            case PRIMARY, ON_PRIMARY, LINK, UNREAD -> true;
+            default -> false;
+        };
+        if (accent ? !isScheduledAccentEnabled() : !THEME_MATERIAL.equals(background)) return original;
+        try {
+            return paletteColor(token, !light);
+        } catch (Resources.NotFoundException | IllegalStateException ignored) {
+            // A missing system/app role is not allowed to prevent startup or hide the stock role.
+            return original;
+        }
+    }
+
+    public static long scheduledLight0(long original) { return scheduledColor(PRIMARY, true, original); }
+    public static long scheduledLight4(long original) { return scheduledColor(ON_PRIMARY, true, original); }
+    public static long scheduledLight5(long original) { return scheduledColor(LINK, true, original); }
+    public static long scheduledLight7(long original) { return scheduledColor(CELL_BACKGROUND, true, original); }
+    public static long scheduledLight8(long original) { return scheduledColor(CELL_BACKGROUND_TRANSLUCENT, true, original); }
+    public static long scheduledLight9(long original) { return scheduledColor(HIGHLIGHT_BACKGROUND, true, original); }
+    public static long scheduledLight10(long original) { return scheduledColor(UNREAD, true, original); }
+    public static long scheduledLight13(long original) { return scheduledColor(GLASS_BACKGROUND, true, original); }
+    public static long scheduledLight15(long original) { return scheduledColor(APP_BACKGROUND, true, original); }
+    public static long scheduledDark0(long original) { return scheduledColor(PRIMARY, false, original); }
+    public static long scheduledDark4(long original) { return scheduledColor(ON_PRIMARY, false, original); }
+    public static long scheduledDark5(long original) { return scheduledColor(LINK, false, original); }
+    public static long scheduledDark7(long original) { return scheduledColor(CELL_BACKGROUND, false, original); }
+    public static long scheduledDark8(long original) { return scheduledColor(CELL_BACKGROUND_TRANSLUCENT, false, original); }
+    public static long scheduledDark9(long original) { return scheduledColor(HIGHLIGHT_BACKGROUND, false, original); }
+    public static long scheduledDark10(long original) { return scheduledColor(UNREAD, false, original); }
+    public static long scheduledDark13(long original) { return scheduledColor(GLASS_BACKGROUND, false, original); }
+    public static long scheduledDark15(long original) { return scheduledColor(APP_BACKGROUND, false, original); }
+
+    private static boolean dynamicStyle(String style) {
+        return isSupported() && (THEME_MATERIAL.equals(style) || THEME_CONTRAST.equals(style));
+    }
+
+    public static boolean isLightEnabled() { return !charcoalAvailable && dynamicStyle(lightStyle()); }
+
+    public static boolean isDarkEnabled() { return !charcoalAvailable && dynamicStyle(darkStyle()); }
+
+    public static boolean useMaterialBackground() { return THEME_MATERIAL.equals(themeStyle()); }
+
+    // The Horizon bytecode calls these three only from a specific native dark factory.
+    public static boolean useDarkMaterialBackground() { return THEME_MATERIAL.equals(darkStyle()) && (!charcoalAvailable || isSupported()); }
+    public static boolean useDarkDimTheme() { return THEME_DIM.equals(darkStyle()); }
+    public static boolean useDarkDefaultTheme() { return THEME_DEFAULT.equals(darkStyle()); }
+    public static boolean useDarkCharcoalTheme() { return isCharcoalStyle(darkStyle()); }
+
+    public static boolean useDimTheme() { return THEME_DIM.equals(themeStyle()); }
+    public static boolean useDefaultTheme() { return THEME_DEFAULT.equals(themeStyle()); }
+    public static boolean useCharcoalTheme() { return isCharcoalStyle(themeStyle()); }
+
+    /** Effective palette for non-cached, general-purpose consumers such as live chrome and accents. */
+    public static String themeStyle() {
+        if (!charcoalAvailable) return sourceStyle();
+        Context context = Utils.getContext();
+        return context != null && TwitterTheme.isDarkModeActive(context) ? darkStyle() : lightStyle();
+    }
+
+    private static String sourceStyle() {
+        if (!SettingsRegistry.isLoaded()) return THEME_CONTRAST;
+        String active = ProcessStyle.VALUE;
+        return !charcoalAvailable && isCharcoalStyle(active) ? THEME_CONTRAST : active;
+    }
+
+    static String launchLightStyle() { return lightStyle(); }
+
+    private static String lightStyle() {
+        if (!SettingsRegistry.isLoaded()) return charcoalAvailable ? THEME_DEFAULT : THEME_CONTRAST;
+        return charcoalAvailable ? ProcessPicker.LIGHT : sourceStyle();
+    }
+
+    /** Variant identity, never the currently visible system mode, governs the dark cached scheme. */
+    static String darkStyle() {
+        if (!SettingsRegistry.isLoaded()) return charcoalAvailable ? THEME_DEFAULT : THEME_CONTRAST;
+        return charcoalAvailable ? ProcessPicker.DARK : sourceStyle();
+    }
+
+    public static boolean isCharcoalStyle(String style) {
+        return charcoalSurfaces(style) != null;
+    }
+
+    public static int settingsCharcoalSurface(String style, int role, int original) {
+        return (int) (charcoalColor(style, false, role, ((long) original) << 32) >>> 32);
+    }
+
+    private static int[] charcoalSurfaces(String style) {
+        if (THEME_CHARCOAL_DESIGN.equals(style)) return DESIGN_SURFACES;
+        if (THEME_CHARCOAL_DARKER.equals(style)) return DARKER_SURFACES;
+        return null;
+    }
+
+    static long charcoalColor(String style, boolean isLight, int role, long original) {
+        int[] colors = charcoalSurfaces(style);
+        if (isLight || colors == null || role < 0 || role >= colors.length ||
+                (original & 0xFFFFFFFFL) != 0) return original;
+        // Open up only the packed sRGB channels. Retain native alpha and avoid touching any
+        // non-sRGB representation or caller-selected color override.
+        return (original & 0xFF00000000000000L) | ((long) colors[role] << 32);
+    }
+
+    public static long charcoalBase(long original) {
+        return charcoalColor(darkStyle(), false, CHARCOAL_BASE, original);
+    }
+
+    public static long charcoalSecondary(long original) {
+        return charcoalColor(darkStyle(), false, CHARCOAL_SECONDARY, original);
+    }
+
+    public static long charcoalDivider(long original) {
+        return charcoalColor(darkStyle(), false, CHARCOAL_DIVIDER, original);
+    }
+
+    // XDS evaluates the scheme's own isLight bit, not the currently visible Activity/theme.
+    public static long xdsCharcoalSurface(int role, boolean isLight, long original) {
+        return charcoalColor(isLight ? lightStyle() : darkStyle(), isLight, role, original);
     }
 
     /**
@@ -138,6 +318,7 @@ public final class DynamicColorPalette {
         if (THEME_DEFAULT.equals(style)) return THEME_DEFAULT;
         if (THEME_MATERIAL.equals(style)) return THEME_MATERIAL;
         if (THEME_DIM.equals(style)) return THEME_DIM;
+        if (charcoalSurfaces(style) != null) return style;
         return THEME_CONTRAST;
     }
 
@@ -148,6 +329,7 @@ public final class DynamicColorPalette {
      * keeps the native chrome.
      */
     public static long xdsChromeBackground(long originalColor) {
+        if (charcoalAvailable) return originalColor; // On the scheduled target the constructor owns both variants.
         Context context = Utils.getContext();
         if (context == null) {
             throw new IllegalStateException("NewX XDS colors need the initialized host context");
@@ -185,19 +367,28 @@ public final class DynamicColorPalette {
      * High contrast and Dim.
      */
     public static long xdsSchemeBackground(boolean isLight, long originalColor) {
-        if (!isLight || !useMaterialBackground() || !isEnabled()) return originalColor;
+        if (charcoalAvailable && !isLight) {
+            String style = darkStyle();
+            if (isCharcoalStyle(style)) return charcoalColor(style, false, CHARCOAL_BASE, originalColor);
+            if (THEME_DIM.equals(style)) return pack(DIM_XDS_BACKGROUND);
+            if (THEME_AMOLED.equals(style) || THEME_CONTRAST.equals(style)) return pack(BLACK_XDS_BACKGROUND);
+            if (THEME_MATERIAL.equals(style) && dynamicStyle(style)) return scheduledColor(APP_BACKGROUND, false, originalColor);
+            return originalColor;
+        }
+        if (charcoalAvailable) return isLight ? scheduledColor(APP_BACKGROUND, true, originalColor) : originalColor;
+        if (!isLight || !THEME_MATERIAL.equals(lightStyle()) || !isLightEnabled()) return originalColor;
         Context context = Utils.getContext();
         if (context == null) {
             throw new IllegalStateException("NewX XDS colors need the initialized host context");
         }
-        if (TwitterTheme.fromContext(context) != TwitterTheme.STANDARD) return originalColor;
+        if (!charcoalAvailable && TwitterTheme.fromContext(context) != TwitterTheme.STANDARD) return originalColor;
         return color(LIGHT_SURFACE);
     }
 
     public static long light(int token) {
         requireSupported();
-        requireDynamicTheme();
-        if (!useMaterialBackground()) return contrastLightColor(token);
+        requireDynamicTheme(lightStyle());
+        if (!THEME_MATERIAL.equals(lightStyle())) return contrastLightColor(token);
         return paletteColor(token, false);
     }
 
@@ -207,16 +398,16 @@ public final class DynamicColorPalette {
      */
     public static long dark(int token) {
         requireSupported();
-        requireDynamicTheme();
-        if (useMaterialBackground()) return paletteColor(token, true);
+        requireDynamicTheme(darkStyle());
+        if (THEME_MATERIAL.equals(darkStyle())) return paletteColor(token, true);
         return contrastDarkColor(token);
     }
 
     /** LIGHTS_OUT resolves through the same chooser-owned background family as the DIM factory. */
     public static long lightsOut(int token) {
         requireSupported();
-        requireDynamicTheme();
-        if (useMaterialBackground()) return paletteColor(token, true);
+        requireDynamicTheme(darkStyle());
+        if (THEME_MATERIAL.equals(darkStyle())) return paletteColor(token, true);
         return contrastDarkColor(token);
     }
 
@@ -255,7 +446,7 @@ public final class DynamicColorPalette {
      * from the scheme, not the current system theme.
      */
     public static long xdsForeground(int role, boolean isLight, long originalColor) {
-        if (!isEnabled()) return originalColor;
+        if (charcoalAvailable || !dynamicStyle(isLight ? lightStyle() : darkStyle())) return originalColor;
         return switch (role) {
             case XDS_FOREGROUND_PRIMARY ->
                     dynamicColor(!isLight, LIGHT_ON_SURFACE, DARK_ON_SURFACE);
@@ -442,7 +633,12 @@ public final class DynamicColorPalette {
                     "Unknown NewX dynamic accent tone: " + tone
             );
         };
-        return pack(requiredColor(resourceName, ACCENT_FRAMEWORK_NAMES[tone]));
+        if (!charcoalAvailable) return pack(requiredColor(resourceName, ACCENT_FRAMEWORK_NAMES[tone]));
+        try {
+            return pack(requiredColor(resourceName, ACCENT_FRAMEWORK_NAMES[tone]));
+        } catch (Resources.NotFoundException | IllegalStateException ignored) {
+            return originalColor;
+        }
     }
 
     private static long paletteColor(int token, boolean dark) {
@@ -516,8 +712,8 @@ public final class DynamicColorPalette {
      * Guards the dynamic palette entry points. The static Dim and Default themes keep the
      * native palette, so reaching them means the injected guard failed closed.
      */
-    private static void requireDynamicTheme() {
-        if (!useDimTheme() && !useDefaultTheme()) return;
+    private static void requireDynamicTheme(String style) {
+        if (THEME_MATERIAL.equals(style) || THEME_CONTRAST.equals(style)) return;
         throw new IllegalStateException("NewX dynamic palette requires a dynamic theme");
     }
 

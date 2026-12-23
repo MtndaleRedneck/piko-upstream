@@ -13,7 +13,6 @@ import app.crimera.patches.common.scopedMatchAll
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
@@ -90,7 +89,7 @@ val restorePinnedHomeTabPatch =
         newXToggle(
             id = "newx.timeline.restore_pinned_tab",
             category = Categories.TIMELINE,
-            strings = settingStrings("piko_newx_restore_pinned_tab_title", summary = "piko_newx_restore_pinned_tab_summary"),
+            strings = settingStrings("piko_newx_restore_pinned_tab"),
             order = 152,
             defaultValue = true,
         )
@@ -132,7 +131,7 @@ val restorePinnedHomeTabPatch =
             val routeType = routeRead.tabConfigField.definingClass
             val tabConfigType = routeRead.tabConfigField.type
             // The route wraps the sealed tab config (For You, Following, pinned, ...), never a concrete tab.
-            val tabConfigFlags = classDefBy(tabConfigType).accessFlags
+            val tabConfigFlags = mutableClassDefBy(tabConfigType).accessFlags
             if (!AccessFlags.ABSTRACT.isSet(tabConfigFlags) || AccessFlags.INTERFACE.isSet(tabConfigFlags)) {
                 throw PatchException("NewX home tab route config is not a sealed tab config class: $tabConfigType")
             }
@@ -158,7 +157,7 @@ val restorePinnedHomeTabPatch =
             val pinnedTimelineField =
                 requireExactlyOne(
                     "NewX pinned home tab config timeline field",
-                    classDefBy(pinnedTabConfigType).fields.filter { field ->
+                    mutableClassDefBy(pinnedTabConfigType).fields.filter { field ->
                         !AccessFlags.STATIC.isSet(field.accessFlags) &&
                             field.type == pinnedTimelineType
                     },
@@ -323,7 +322,10 @@ private fun installPinnedTabKeyBridge(
         ifEqz(isPinned, Target.Local(NOT_PINNED_LABEL))
         checkCast(value, pinnedTabConfigType)
         iget(value, value, pinnedTimelineField)
-        invokeVirtual(pinnedTabId, value)
+        invokeVirtual(
+            methodReference("${pinnedTabId.definingClass}->${pinnedTabId.name}()${pinnedTabId.returnType}"),
+            value,
+        )
         moveResult(value, STRING_DESCRIPTOR)
         returnObject(value)
         label(NOT_PINNED_LABEL)

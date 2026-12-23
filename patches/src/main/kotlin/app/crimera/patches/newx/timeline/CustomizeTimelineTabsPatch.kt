@@ -13,8 +13,6 @@ import app.crimera.patches.newx.utils.Constants.COMPATIBILITY_NEW_X
 import app.crimera.patches.newx.utils.Constants.TIMELINE_TAB_FILTER_DESCRIPTOR
 import app.crimera.bytecode.insertHook
 import app.crimera.bytecode.methodReference
-import app.crimera.patches.common.OBJECT_MOVE_OPCODES
-import app.crimera.patches.common.requireExactlyOne
 import app.crimera.patches.common.scopedMatchAll
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
@@ -57,6 +55,12 @@ private data class HomeTabRouteCreation(
     val arrayResultRegister: Int,
 )
 
+private data class HomeTabListFactory(
+    val returnType: String,
+    val arrayRegister: Int,
+    val resultRegister: Int,
+)
+
 @Suppress("unused")
 val customizeNewXTimelineTabsPatch =
     patch(
@@ -73,7 +77,7 @@ val customizeNewXTimelineTabsPatch =
                 group(Groups.TIMELINE_TABS) {
                     singleChoice(
                         id = "newx.timeline.tab_visibility",
-                        strings = settingStrings("piko_newx_timeline_tabs_title", summary = "piko_newx_timeline_tabs_summary"),
+                        strings = settingStrings("piko_newx_timeline_tabs"),
                         order = 100,
                         defaultValue = "show_both",
                         rebootApp = true,
@@ -89,10 +93,15 @@ val customizeNewXTimelineTabsPatch =
         }
 
         execute {
-            val match = requireExactlyOne(
-                "NewX HomeTabbedComponent constructor",
-                HomeTabbedComponentFingerprint.scopedMatchAll(),
-            ) { it.originalMethod.toString() }
+            val matches = HomeTabbedComponentFingerprint.scopedMatchAll()
+            if (matches.size != 1) {
+                throw PatchException(
+                    "Expected one NewX HomeTabbedComponent constructor, found ${matches.size}: " +
+                        matches.joinToString { it.originalMethod.toString() },
+                )
+            }
+
+            val match = matches.single()
             val creation = match.method.resolveHomeTabRouteCreation()
             val register = creation.arrayResultRegister
 
@@ -117,15 +126,27 @@ private fun Method.hasHomeTabRouteCreation(): Boolean {
     }
 }
 private fun MutableMethod.resolveHomeTabRouteCreation(): HomeTabRouteCreation {
-    val arrayIndex = requireExactlyOne(
-        "NewX home tab route array in $this",
+    val candidates =
         instructions.indices.filter { index ->
             instructions.isHomeTabRouteArray(index) &&
                 instructions.hasHomeTabListFactory(index, p0Register)
-        },
-    )
-    val result = instructions[arrayIndex + 1] as? OneRegisterInstruction
+        }
+
+    if (candidates.size != 1) {
+        throw PatchException(
+            "Expected one NewX home tab route array in $this, found ${candidates.size}: " +
+                candidates.joinToString(),
+        )
+    }
+
+    val arrayIndex = candidates.single()
+    val resultInstruction = instructions.getOrNull(arrayIndex + 1)
+    if (resultInstruction?.opcode != Opcode.MOVE_RESULT_OBJECT) {
+        throw PatchException("NewX home tab route array has no move-result-object in $this")
+    }
+    val result = resultInstruction as? OneRegisterInstruction
         ?: throw PatchException("NewX home tab route result has no destination register in $this")
+
     return HomeTabRouteCreation(arrayIndex, result.registerA)
 }
 
@@ -148,35 +169,43 @@ private fun List<Instruction>.hasHomeTabListFactory(
     arrayIndex: Int,
     receiverRegister: Int,
 ): Boolean {
-    val arrayResult = getOrNull(arrayIndex + 1) ?: return false
-    if (arrayResult.opcode != Opcode.MOVE_RESULT_OBJECT) return false
-    val arrayRegister = (arrayResult as? OneRegisterInstruction)?.registerA ?: return false
+    return resolveHomeTabListFactory(arrayIndex, receiverRegister) != null
+}
 
-    val factory = getOrNull(arrayIndex + 2) ?: return false
+private fun List<Instruction>.resolveHomeTabListFactory(
+    arrayIndex: Int,
+    receiverRegister: Int,
+): HomeTabListFactory? {
+    val arrayResult = getOrNull(arrayIndex + 1) ?: return null
+    if (arrayResult.opcode != Opcode.MOVE_RESULT_OBJECT) return null
+    val arrayRegister = (arrayResult as? OneRegisterInstruction)?.registerA ?: return null
+
+    val factory = getOrNull(arrayIndex + 2) ?: return null
     if (factory.opcode != Opcode.INVOKE_STATIC &&
         factory.opcode != Opcode.INVOKE_STATIC_RANGE
     ) {
-        return false
+        return null
     }
-    val reference = factory.getReference<MethodReference>() ?: return false
+    val reference = factory.getReference<MethodReference>() ?: return null
     if (reference.parameterTypes.map(CharSequence::toString) != listOf(OBJECT_ARRAY_DESCRIPTOR)) {
-        return false
+        return null
     }
-    if (factory.registersUsed != listOf(arrayRegister)) return false
+    if (factory.registersUsed != listOf(arrayRegister)) return null
     val returnType = reference.returnType
     if (!returnType.startsWith("L") || !returnType.endsWith(';') || returnType == OBJECT_DESCRIPTOR) {
-        return false
+        return null
     }
-    val resultInstruction = getOrNull(arrayIndex + 3) ?: return false
-    if (resultInstruction.opcode != Opcode.MOVE_RESULT_OBJECT) return false
-    val resultRegister = (resultInstruction as? OneRegisterInstruction)?.registerA ?: return false
+    val resultInstruction = getOrNull(arrayIndex + 3)
+    if (resultInstruction?.opcode != Opcode.MOVE_RESULT_OBJECT) return null
+    val resultRegister = (resultInstruction as? OneRegisterInstruction)?.registerA ?: return null
 
-    return hasSingleHomeTabFieldConsumer(
+    if (!hasSingleHomeTabFieldConsumer(
         startIndex = arrayIndex + 4,
         resultRegister = resultRegister,
         returnType = returnType,
         receiverRegister = receiverRegister,
-    )
+    )) return null
+    return HomeTabListFactory(returnType, arrayRegister, resultRegister)
 }
 
 private fun List<Instruction>.hasSingleHomeTabFieldConsumer(
@@ -185,13 +214,6 @@ private fun List<Instruction>.hasSingleHomeTabFieldConsumer(
     returnType: String,
     receiverRegister: Int,
 ): Boolean {
-    val receiverAliases = linkedSetOf(receiverRegister)
-    for (index in 0 until startIndex) {
-        val instruction = this[index]
-        if (instruction.opcode !in OBJECT_MOVE_OPCODES) continue
-        val move = instruction as? TwoRegisterInstruction ?: continue
-        if (move.registerB in receiverAliases) receiverAliases += move.registerA else receiverAliases -= move.registerA
-    }
     val valueRegisters = linkedSetOf(resultRegister)
     var consumerCount = 0
     for (index in startIndex until size) {
@@ -199,8 +221,11 @@ private fun List<Instruction>.hasSingleHomeTabFieldConsumer(
 
         if (instruction.opcode in OBJECT_MOVE_OPCODES) {
             val move = instruction as? TwoRegisterInstruction ?: return false
-            if (move.registerB in valueRegisters) valueRegisters += move.registerA else valueRegisters -= move.registerA
-            if (move.registerB in receiverAliases) receiverAliases += move.registerA else receiverAliases -= move.registerA
+            if (move.registerB in valueRegisters) {
+                valueRegisters += move.registerA
+            } else {
+                valueRegisters -= move.registerA
+            }
             continue
         }
 
@@ -208,7 +233,12 @@ private fun List<Instruction>.hasSingleHomeTabFieldConsumer(
             val field = instruction.getReference<FieldReference>() ?: return false
             val store = instruction as? TwoRegisterInstruction ?: return false
             if (store.registerA in valueRegisters) {
-                if (field.type != returnType || store.registerB !in receiverAliases) return false
+                if (
+                    field.type != returnType ||
+                        store.registerB !in receiverAliasesAt(index, receiverRegister)
+                ) {
+                    return false
+                }
                 consumerCount++
                 valueRegisters -= store.registerA
             }
@@ -219,4 +249,21 @@ private fun List<Instruction>.hasSingleHomeTabFieldConsumer(
     }
 
     return consumerCount == 1
+}
+
+private val OBJECT_MOVE_OPCODES =
+    setOf(Opcode.MOVE_OBJECT, Opcode.MOVE_OBJECT_FROM16, Opcode.MOVE_OBJECT_16)
+
+private fun List<Instruction>.receiverAliasesAt(index: Int, receiverRegister: Int): Set<Int> {
+    val aliases = linkedSetOf(receiverRegister)
+    for (instruction in take(index)) {
+        if (instruction.opcode !in OBJECT_MOVE_OPCODES) continue
+        val move = instruction as? TwoRegisterInstruction ?: continue
+        if (move.registerB in aliases) {
+            aliases += move.registerA
+        } else {
+            aliases -= move.registerA
+        }
+    }
+    return aliases
 }

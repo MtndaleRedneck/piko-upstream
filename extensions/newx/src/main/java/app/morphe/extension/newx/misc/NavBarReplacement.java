@@ -70,7 +70,8 @@ public final class NavBarReplacement {
     }
 
     /** Injection point: returns true if the tab's badge should be cleared. */
-    public static boolean shouldClearBadge(Object tab) {
+    public static boolean shouldClearBadge(Object tab, Object presentationData) {
+        if (ClassicComposeBar.isAction(presentationData)) return false;
         if (configuredDestination(tab) != null) return true;
         if (tab == null) return false;
         try {

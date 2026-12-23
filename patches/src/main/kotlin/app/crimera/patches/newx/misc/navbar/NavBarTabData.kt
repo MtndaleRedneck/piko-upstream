@@ -1,6 +1,5 @@
 package app.crimera.patches.newx.misc.navbar
 
-import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.classDefByOrNull
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.Fingerprint
@@ -12,17 +11,19 @@ import app.morphe.patcher.methodCall
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
+import app.morphe.util.cloneMutable
 import app.morphe.patcher.util.getReference
+import app.morphe.patcher.util.numberOfParameterRegisters
 import app.morphe.patcher.util.p0Register
 import app.morphe.patcher.util.registersUsed
 import app.crimera.patches.common.destinationRegisterOrNull
+import app.crimera.patches.common.requireAtMostOne
 import app.crimera.patches.common.requireExactlyOne
 import app.crimera.patches.common.resolveIntegerLiteralOnCurrentPath
 import app.crimera.patches.newx.misc.inlineactions.normalControlFlowSuccessors
 import app.crimera.patches.newx.misc.inlineactions.provesParameterValue
 import app.crimera.patches.newx.misc.inlineactions.provesValueFromInstructionOnSourcePaths
 import app.crimera.patches.newx.misc.inlineactions.reachableIndicesFrom
-import app.crimera.patches.newx.models.toSmaliDescriptor
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.BuilderOffsetInstruction
@@ -31,6 +32,7 @@ import com.android.tools.smali.dexlib2.builder.instruction.BuilderSwitchElement
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.SwitchPayload
 import com.android.tools.smali.dexlib2.iface.instruction.ThreeRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
@@ -42,11 +44,11 @@ import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference
 
 private const val FUNCTION0_DESCRIPTOR = "Lkotlin/jvm/functions/Function0;"
-private const val FUNCTION1_DESCRIPTOR = "Lkotlin/jvm/functions/Function1;"
-private const val FUNCTION2_DESCRIPTOR = "Lkotlin/jvm/functions/Function2;"
-private const val COMPOSER_DESCRIPTOR = "Landroidx/compose/runtime/Composer;"
+internal const val FUNCTION1_DESCRIPTOR = "Lkotlin/jvm/functions/Function1;"
+internal const val FUNCTION2_DESCRIPTOR = "Lkotlin/jvm/functions/Function2;"
+internal const val COMPOSER_DESCRIPTOR = "Landroidx/compose/runtime/Composer;"
 internal const val STRING_DESCRIPTOR = "Ljava/lang/String;"
-private const val ICONS_DESCRIPTOR_PREFIX = "Lcom/x/icons/"
+internal const val ICONS_DESCRIPTOR_PREFIX = "Lcom/x/icons/"
 
 /** Native navigation slots and their localized names. */
 internal val NAV_BAR_NATIVE_TAB_OPTIONS =
@@ -60,6 +62,7 @@ internal val NAV_BAR_NATIVE_TAB_OPTIONS =
 
 internal data class NavBarItemContentTarget(
     val method: MutableMethod,
+    val navigationField: FieldReference?,
     val iconType: String,
     val tabDataValueType: String,
     val rendererCallIndex: Int,
@@ -68,6 +71,7 @@ internal data class NavBarItemContentTarget(
     val tabDataValueRegister: Int,
     val navigationRegister: Int,
     val tabIconFields: Map<String, FieldReference>,
+    val detachedCapturedMethod: MutableMethod? = null,
 )
 
 /** Resolved NewX navigation tab data shared by all navigation bar patches. */
@@ -107,7 +111,16 @@ internal object NewXTabDataFingerprint : Fingerprint(
         ),
 )
 
+internal const val FINGERPRINT_ANCHOR_COUNT = 4
+
 internal fun validateNewXNavBarTabData(match: Match): NewXNavBarTabData {
+    if (match.instructionMatches.size != FINGERPRINT_ANCHOR_COUNT) {
+        throw PatchException(
+            "NewX tabData fingerprint returned ${match.instructionMatches.size} anchors; " +
+                "expected $FINGERPRINT_ANCHOR_COUNT",
+        )
+    }
+
     val entriesReference =
         match.instructionMatches[0].instruction.getReference<MethodReference>()
             ?: throw PatchException("NewX tabData getEntries anchor has no method reference")
@@ -118,17 +131,26 @@ internal fun validateNewXNavBarTabData(match: Match): NewXNavBarTabData {
         match.instructionMatches[2].instruction.getReference<FieldReference>()
             ?: throw PatchException("NewX tabData SPACES anchor has no field reference")
     val tabTypeDescriptor = entriesReference.definingClass
-    if (communityReference.definingClass != tabTypeDescriptor ||
+    if (entriesReference.name != "getEntries" ||
+        entriesReference.parameterTypes.isNotEmpty() ||
+        entriesReference.returnType != "Lkotlin/enums/EnumEntries;" ||
+        communityReference.definingClass != tabTypeDescriptor ||
         communityReference.type != tabTypeDescriptor ||
         spacesReference.definingClass != tabTypeDescriptor ||
-        spacesReference.type != tabTypeDescriptor
+        spacesReference.type != tabTypeDescriptor ||
+        communityReference.name != "COMMUNITIES" ||
+        spacesReference.name != "SPACES"
     ) {
         throw PatchException("NewX tabData navigation enum anchors are inconsistent")
     }
 
     val putIndex = match.instructionMatches.last().index
-    val put = match.method.instructions.getOrNull(putIndex) as? Instruction35c
+    val putInstruction = match.method.instructions.getOrNull(putIndex)
+    val put = putInstruction as? Instruction35c
         ?: throw PatchException("NewX tabData Map.put anchor is not an invoke-interface instruction")
+    if (put.opcode != Opcode.INVOKE_INTERFACE) {
+        throw PatchException("NewX tabData Map.put anchor is not an invoke-interface instruction")
+    }
     val tabDataValueType = match.method.resolveTabDataValueType(putIndex, put.registerE)
         ?: throw PatchException("NewX tabData Map.put value type could not be resolved")
 
@@ -168,8 +190,20 @@ private const val LINKED_HASH_MAP_DESCRIPTOR = "Ljava/util/LinkedHashMap;"
 /** Resolves the landing wrapper constructor argument that receives the tab map. */
 internal fun resolveNewXNavBarFilterTarget(match: Match): TabDataFilterTarget {
     val mapPutIndex = match.instructionMatches.last().index
+    val mapPutInstruction = match.method.instructions.getOrNull(mapPutIndex)
+    val mapPutReference = mapPutInstruction?.getReference<MethodReference>()
+    if (mapPutInstruction?.opcode != Opcode.INVOKE_INTERFACE ||
+        mapPutReference?.definingClass != MAP_DESCRIPTOR ||
+        mapPutReference.name != "put" ||
+        mapPutReference.parameterTypes.map(CharSequence::toString) !=
+            listOf("Ljava/lang/Object;", "Ljava/lang/Object;") ||
+        mapPutReference.returnType != "Ljava/lang/Object;"
+    ) {
+        throw PatchException("NewX tabData Map.put fingerprint anchor is invalid")
+    }
+
     val mapPut =
-        match.method.instructions.getOrNull(mapPutIndex) as? Instruction35c
+        mapPutInstruction as? Instruction35c
             ?: throw PatchException("NewX tabData Map.put is not a 35c instruction")
     val mapRegister =
         mapPut.registersUsed.firstOrNull()
@@ -197,7 +231,7 @@ internal fun resolveNewXNavBarFilterTarget(match: Match): TabDataFilterTarget {
     )
 }
 
-private fun MutableMethod.findTabDataWrapperInitIndex(
+internal fun MutableMethod.findTabDataWrapperInitIndex(
     anchorIndex: Int,
     mapRegister: Int,
 ): Int {
@@ -276,7 +310,7 @@ internal fun resolveTabChangeMethods(tabData: NewXNavBarTabData): List<MutableMe
 private fun List<String>.isTabChangeSignature(): Boolean =
     size == 1 || (size == 2 && this[1] == FUNCTION0_DESCRIPTOR)
 
-private data class TabChangeMethodKey(
+internal data class TabChangeMethodKey(
     val definingClass: String,
     val name: String,
     val parameterTypes: List<String>,
@@ -310,7 +344,7 @@ internal fun resolveTabDataValueConstructor(tabDataValueType: String): MethodRef
     )
 }
 
-private fun Method.hasStackNavigationCall(): Boolean {
+internal fun Method.hasStackNavigationCall(): Boolean {
     val methodInstructions = implementation?.instructions?.toList() ?: return false
     return methodInstructions.withIndex().any { (index, instruction) ->
         if (instruction.opcode != Opcode.IGET_OBJECT) return@any false
@@ -330,14 +364,34 @@ private fun Method.hasStackNavigationCall(): Boolean {
     }
 }
 
-private data class NavBarRendererCallRegisters(
+/**
+ * The item content lambda captures (selected, navigation, tab data). R8 erases the captured types
+ * to Object and appends a merge discriminator when it folds several same-shaped lambdas into one
+ * shared synthetic class, so accept both the dedicated and the merged constructor shapes.
+ * Constructor parameter positions, not named types, are what the content field resolves from;
+ * the resolved renderer call is what proves the class identity.
+ */
+private fun Method.isNavBarItemContentConstructor(tabData: NewXNavBarTabData): Boolean =
+    returnType == "V" &&
+        parameterTypes.map(CharSequence::toString).isNavBarItemContentConstructor(tabData)
+
+private fun List<String>.isNavBarItemContentConstructor(tabData: NewXNavBarTabData): Boolean =
+    this == listOf("Z", tabData.navigationType, tabData.tabDataValueType) ||
+        (size == 4 && take(3) == MERGED_LAMBDA_CONSTRUCTOR_PARAMETERS.take(3) &&
+            last() in setOf("I", "B")) ||
+        this == listOf("B", "Ljava/lang/Object;", "Ljava/lang/Object;", "Z", "Z")
+
+private val MERGED_LAMBDA_CONSTRUCTOR_PARAMETERS =
+    listOf("Z", "Ljava/lang/Object;", "Ljava/lang/Object;", "I")
+
+internal data class NavBarRendererCallRegisters(
     val iconType: String,
     val iconRegister: Int,
     val labelRegister: Int,
     val tabDataValueRegister: Int,
 )
 
-private fun MethodReference.isNavBarItemRenderer(tabDataValueType: String): Boolean {
+internal fun MethodReference.isNavBarItemRenderer(tabDataValueType: String): Boolean {
     if (returnType != "V") return false
     val params = parameterTypes.map(CharSequence::toString)
     return params.count { it.startsWith(ICONS_DESCRIPTOR_PREFIX) } == 1 &&
@@ -347,12 +401,14 @@ private fun MethodReference.isNavBarItemRenderer(tabDataValueType: String): Bool
         params.any { it == "I" }
 }
 
-private fun resolveNavBarRendererCallRegisters(
+internal fun resolveNavBarRendererCallRegisters(
     renderer: MethodReference,
     call: Instruction,
     tabDataValueType: String,
 ): NavBarRendererCallRegisters {
-    if (call !is Instruction35c && call !is Instruction3rc) {
+    if (call.opcode !in setOf(Opcode.INVOKE_STATIC, Opcode.INVOKE_STATIC_RANGE) ||
+        (call !is Instruction35c && call !is Instruction3rc)
+    ) {
         throw PatchException("NewX navigation bar item renderer call is not a static invoke: $call")
     }
     val params = renderer.parameterTypes.map(CharSequence::toString)
@@ -417,6 +473,14 @@ internal fun resolveNavBarItemContent(tabData: NewXNavBarTabData): NavBarItemCon
                     ),
                 ),
         ).matchAll()
+    val contentClasses =
+        rendererCalls.map { it.originalClassDef }.distinctBy { it.type }.filter { classDef ->
+            classDef.methods.any { method ->
+                method.returnType == "V" &&
+                    method.parameterTypes.map(CharSequence::toString).isNavBarItemContentConstructor(tabData)
+            }
+        }.map { it.type }
+
     val directCallers = rendererCalls.filter { match ->
         val method = match.originalMethod
         val parameters = method.parameterTypes.map(CharSequence::toString)
@@ -426,8 +490,110 @@ internal fun resolveNavBarItemContent(tabData: NewXNavBarTabData): NavBarItemCon
             COMPOSER_DESCRIPTOR in parameters &&
             method.instructions.any { it.referencesMethod(rendererDescriptor) }
     }.distinctBy { it.originalMethod.toString() }
-    val direct = requireExactlyOne("NewX direct navigation bar content", directCallers)
-    return direct.method.resolveDirectNavBarContent(tabData, renderer)
+    val direct = requireAtMostOne("NewX direct navigation bar content", directCallers)
+    if (direct != null) {
+        if (contentClasses.isNotEmpty()) {
+            throw PatchException("NewX navigation bar has both captured and direct item content")
+        }
+        return direct.method.resolveDirectNavBarContent(tabData, renderer)
+    }
+
+    // The merged constructor shape is shared by unrelated lambdas, so the constructor alone is
+    // no longer unique. Keep only shape candidates that actually invoke the resolved renderer;
+    // the caller scan is scoped to those candidates rather than the whole dex.
+    val consumerClasses =
+        contentClasses.filter { classType ->
+            classDefByOrNull(classType)?.methods?.any { method ->
+                method.implementation != null &&
+                    method.instructions.any { instruction ->
+                        instruction.referencesMethod(rendererDescriptor)
+                    }
+            } == true
+        }
+    // This is a read-only discovery pass. Converting every class to a mutable proxy here keeps
+    // the whole APK alive and can exceed the manager's 512 MB minimum heap on large NewX builds.
+    val consumerClass =
+        requireExactlyOne(
+            "NewX navigation bar item content class for $renderer; constructor candidates=$contentClasses",
+            consumerClasses,
+        )
+    val consumerClassDef = mutableClassDefBy(consumerClass)
+    val contentConstructor =
+        requireExactlyOne(
+            "NewX navigation bar item content constructor in $consumerClass",
+            consumerClassDef.methods.filter { method -> method.isNavBarItemContentConstructor(tabData) },
+        ) { it.toString() }
+
+    val tabParameterRegister = contentConstructor.p0Register + 2
+    val navigationFieldInstructions =
+        contentConstructor.instructions.filter { instruction ->
+            instruction.opcode == Opcode.IPUT_OBJECT &&
+                (instruction as? TwoRegisterInstruction)?.registerA == tabParameterRegister
+        }
+    val navigationField =
+        requireExactlyOne("NewX navigation bar item tab field", navigationFieldInstructions) {
+            it.getReference<FieldReference>()?.toString() ?: "null"
+        }.getReference<FieldReference>()
+            ?: throw PatchException("NewX navigation bar item tab field has no field reference")
+
+    val rendererCallerMethods = mutableListOf<MutableMethod>()
+    consumerClassDef.methods.forEach { method ->
+        if (method.implementation == null) return@forEach
+        if (method.instructions.any { instruction -> instruction.referencesMethod(rendererDescriptor) }) {
+            rendererCallerMethods += method
+        }
+    }
+    val originalMethod =
+        requireExactlyOne("NewX navigation bar item content renderer call", rendererCallerMethods) { it.toString() }
+
+    return planCapturedNavBarContent(originalMethod, navigationField, tabData, renderer)
+}
+
+internal fun planCapturedNavBarContent(
+    originalMethod: MutableMethod,
+    navigationField: FieldReference,
+    tabData: NewXNavBarTabData,
+    renderer: MethodReference,
+    resolveIcons: (MutableMethod, String, Int) -> Map<String, FieldReference> =
+        { method, type, register -> method.resolveNavigationTabIcons(type, register) },
+): NavBarItemContentTarget {
+    val rendererDescriptor = renderer.toSmaliDescriptor()
+    // The compiler reuses parameter registers for the icon and the resolved label, so the receiver
+    // cannot be read at the convergence point. One extra local preserves the receiver for the whole
+    // method; cloneMutable copies the original parameters before shifting them.
+    val originalRegisterCount =
+        originalMethod.implementation?.registerCount
+            ?: throw PatchException("NewX navigation bar item content has no implementation: $originalMethod")
+    val consumerMethod =
+        originalMethod.cloneMutable(
+            additionalRegisters = originalMethod.numberOfParameterRegisters + 1,
+        )
+    // Discovery can be used for icons alone. Do not replace either live method view here.
+
+    val rendererCallIndices =
+        consumerMethod.instructions.mapIndexedNotNull { index, instruction ->
+            index.takeIf { instruction.referencesMethod(rendererDescriptor) }
+        }
+    val rendererCallIndex =
+        requireExactlyOne("NewX navigation bar item renderer call", rendererCallIndices) { it.toString() }
+    val rendererCall =
+        consumerMethod.instructions.getOrNull(rendererCallIndex)
+            ?: throw PatchException("NewX navigation bar item renderer call is missing at $rendererCallIndex")
+    val slots = resolveNavBarRendererCallRegisters(renderer, rendererCall, tabData.tabDataValueType)
+
+    return NavBarItemContentTarget(
+        method = originalMethod,
+        navigationField = navigationField,
+        iconType = slots.iconType,
+        tabDataValueType = tabData.tabDataValueType,
+        rendererCallIndex = rendererCallIndex,
+        iconRegister = slots.iconRegister,
+        labelRegister = slots.labelRegister,
+        tabDataValueRegister = slots.tabDataValueRegister,
+        navigationRegister = originalRegisterCount,
+        tabIconFields = resolveIcons(consumerMethod, tabData.navigationType, slots.iconRegister),
+        detachedCapturedMethod = consumerMethod,
+    )
 }
 
 /** Direct Compose content takes the tab enum and calls separate icon mappers for each selection. */
@@ -451,6 +617,20 @@ private fun MutableMethod.resolveDirectNavBarContent(
     }
 
     val iconType = slots.iconType
+    // A cooperating patch may already have styled the glyph. Prove the native mapper output at
+    // the first known consumer, before a Classic icon or editor-managed destination can replace it.
+    val decoration = listOf(
+        "Lapp/morphe/extension/newx/misc/NavBarReplacement;" to "overrideIcon",
+        "Lapp/morphe/extension/newx/misc/ClassicNavIcons;" to "icon",
+    ).mapNotNull { (owner, name) ->
+        requireAtMostOne("Existing NewX navigation glyph decoration $owner->$name in $this",
+            (0 until rendererIndex).filter { index ->
+                val ref = code[index].getReference<MethodReference>()
+                ref?.definingClass == owner && ref.name == name &&
+                    code[index].registersUsed.lastOrNull() == slots.iconRegister
+            })
+    }
+    val nativeIconConsumer = decoration.minOrNull() ?: rendererIndex
     val iconCalls = code.withIndex().mapNotNull { (index, instruction) ->
         if (index + 1 >= rendererIndex ||
             instruction.opcode !in setOf(Opcode.INVOKE_STATIC, Opcode.INVOKE_STATIC_RANGE)
@@ -464,7 +644,7 @@ private fun MutableMethod.resolveDirectNavBarContent(
         (index to reference).takeIf {
             result.opcode == Opcode.MOVE_RESULT_OBJECT &&
                 provesParameterValue(index, tabArgument, navigationRegister) &&
-                provesValueFromInstructionOnSourcePaths(index + 1, result.registerA, rendererIndex, slots.iconRegister)
+                provesValueFromInstructionOnSourcePaths(index + 1, result.registerA, nativeIconConsumer, slots.iconRegister)
         }
     }.toMap()
     if (iconCalls.size != 2) {
@@ -493,6 +673,7 @@ private fun MutableMethod.resolveDirectNavBarContent(
     )
     return NavBarItemContentTarget(
         method = this,
+        navigationField = null,
         iconType = iconType,
         tabDataValueType = tabData.tabDataValueType,
         rendererCallIndex = rendererIndex,
@@ -549,28 +730,79 @@ internal data class PackedSwitchCase(
     val endIndex: Int,
 )
 
-private fun resolveEnumSwitchCases(
+/**
+ * Resolves the icon field of every navigation tab from the item content icon switches. The
+ * selected switch is first, the unselected switch second; the unselected icon is used for both
+ * states because the replacement is a single picker icon. The shared default icon covers the
+ * Communities case that reuses the pre-switch value.
+ */
+internal fun MutableMethod.resolveNavigationTabIcons(
+    navigationType: String,
+    iconRegister: Int,
+): Map<String, FieldReference> {
+    val mappingFields =
+        instructions
+            .filter { instruction ->
+                instruction.opcode == Opcode.SGET_OBJECT &&
+                    instruction.getReference<FieldReference>()?.type == "[I"
+            }.mapNotNull { instruction -> instruction.getReference<FieldReference>() }
+            .distinctBy(FieldReference::toString)
+    val mappingField =
+        requireExactlyOne("NewX navigation when mapping array", mappingFields) { it.toString() }
+
+    val enumCases = resolveEnumSwitchCases(navigationType, mappingField)
+    val switchIndices =
+        instructions.withIndex().filter { indexed -> indexed.value.opcode == Opcode.PACKED_SWITCH }
+            .map { indexed -> indexed.index }
+    val iconSwitches =
+        switchIndices.filter { index ->
+            packedSwitchCases(index).any { switchCase ->
+                instructions.resolveCaseIconField(switchCase, iconRegister) != null
+            }
+        }
+    if (iconSwitches.size != 2) {
+        throw PatchException("Expected two NewX navigation icon switches, found ${iconSwitches.size}: $this")
+    }
+
+    val defaultIconField =
+        instructions.resolveDefaultIconField(iconSwitches.first(), iconRegister)
+            ?: throw PatchException("NewX navigation default icon was not resolved: $this")
+    val unselectedCases = packedSwitchCases(iconSwitches.last())
+    return NAV_BAR_NATIVE_TAB_OPTIONS.associate { (name, _) ->
+        val case =
+            enumCases[name]
+                ?: throw PatchException("NewX navigation when mapping has no case for $name: $this")
+        val switchCase =
+            requireExactlyOne(
+                "NewX navigation icon case for $name",
+                unselectedCases.filter { candidate -> candidate.key == case },
+            ) { it.toString() }
+        name to (instructions.resolveCaseIconField(switchCase, iconRegister) ?: defaultIconField)
+    }
+}
+
+internal fun resolveEnumSwitchCases(
     navigationType: String,
     mappingField: FieldReference,
 ): Map<String, Int> {
-    val mappingClass = classDefBy(mappingField.definingClass)
+    val mappingClass = mutableClassDefBy(mappingField.definingClass)
     val initializers =
         mappingClass.methods.filter { method ->
             method.name == "<clinit>" && method.parameterTypes.isEmpty() && method.returnType == "V"
         }
     val initializer =
         requireExactlyOne("NewX navigation when mapping initializer", initializers) { it.toString() }
-    val instructions = initializer.implementation?.instructions?.toList().orEmpty()
     val cases = linkedMapOf<String, Int>()
     var lastEnumFieldName: String? = null
-    instructions.forEachIndexed { index, instruction ->
+    initializer.instructions.forEachIndexed { index, instruction ->
         if (instruction.opcode == Opcode.SGET_OBJECT) {
             val reference = instruction.getReference<FieldReference>()
             if (reference?.type == navigationType) lastEnumFieldName = reference.name
         }
         if (instruction.opcode != Opcode.APUT) return@forEachIndexed
         val registers = instruction as? ThreeRegisterInstruction ?: return@forEachIndexed
-        val literal = instructions.resolveIntegerLiteralOnCurrentPath(index, registers.registerA)
+        val literal =
+            initializer.instructions.resolveIntegerLiteralOnCurrentPath(index, registers.registerA)
         val name = lastEnumFieldName
         if (literal != null && name != null) cases[name] = literal
     }
@@ -598,5 +830,47 @@ internal fun MutableMethod.packedSwitchCases(switchIndex: Int): List<PackedSwitc
     }
 }
 
-private fun Instruction.referencesMethod(descriptor: String): Boolean =
+internal fun List<Instruction>.resolveCaseIconField(
+    switchCase: PackedSwitchCase,
+    iconRegister: Int,
+): FieldReference? {
+    for (index in switchCase.startIndex until switchCase.endIndex) {
+        val instruction = this[index]
+        if (instruction.opcode == Opcode.SGET_OBJECT &&
+            (instruction as? OneRegisterInstruction)?.registerA == iconRegister
+        ) {
+            val reference = instruction.getReference<FieldReference>()
+            if (reference?.type?.startsWith(ICONS_DESCRIPTOR_PREFIX) == true) {
+                return reference
+            }
+        }
+        if (instruction.destinationRegisterOrNull() == iconRegister &&
+            instruction.opcode != Opcode.SGET_OBJECT
+        ) {
+            return null
+        }
+    }
+    return null
+}
+
+internal fun List<Instruction>.resolveDefaultIconField(
+    switchIndex: Int,
+    iconRegister: Int,
+): FieldReference? {
+    for (index in switchIndex - 1 downTo 0) {
+        val instruction = this[index]
+        if (instruction.destinationRegisterOrNull() != iconRegister) continue
+        if (instruction.opcode == Opcode.AGET) continue
+        if (instruction.opcode != Opcode.SGET_OBJECT) return null
+        val reference = instruction.getReference<FieldReference>() ?: return null
+        if (reference.type == "[I") continue
+        return reference.takeIf { it.type.startsWith(ICONS_DESCRIPTOR_PREFIX) }
+    }
+    return null
+}
+
+internal fun Instruction.referencesMethod(descriptor: String): Boolean =
     getReference<MethodReference>()?.toSmaliDescriptor() == descriptor
+
+internal fun MethodReference.toSmaliDescriptor(): String =
+    "${definingClass}->${name}(${parameterTypes.joinToString("")})${returnType}"

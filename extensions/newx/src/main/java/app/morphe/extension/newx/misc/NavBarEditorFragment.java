@@ -131,11 +131,27 @@ public final class NavBarEditorFragment extends CustomScreenFragment {
         NavBarConfig config = NavBarConfig.shared();
         List<String> nativeTabs = NavBarCatalog.liveTabIds();
         List<String> orderedTabs = config.orderedTabs(nativeTabs);
-        Set<String> shownTabIds = new HashSet<>(config.shownTabs(nativeTabs));
+        List<String> shown = config.shownTabs(nativeTabs);
+        Set<String> shownTabIds = new HashSet<>(shown);
+        // Keep the existing visibility decision separate from the editable native order.
+        // In particular, an ordinary drag must never rewrite the previously saved Compose visibility.
+        if (ClassicComposeBar.enabled()) {
+            SettingsUi.SwitchRow compose = SettingsUi.switchRow(
+                    context,
+                    StringRef.str("piko_newx_classic_compose_action"),
+                    StringRef.str("piko_newx_nav_editor_compose_center"),
+                    !config.isHidden(ClassicComposePlacement.ID)
+            );
+            compose.setOnCheckedChangeListener(checked -> {
+                config.setHidden(ClassicComposePlacement.ID, !checked);
+                markChanged();
+            });
+            container.addView(compose, new LinearLayout.LayoutParams(-1, -2));
+            container.addView(SettingsUi.divider(context));
+        }
 
         addSectionHeader(context, "piko_newx_nav_editor_shown");
-        for (String tabId : orderedTabs) {
-            if (!shownTabIds.contains(tabId)) continue;
+        for (String tabId : shown) {
             Row row = createTabRow(context, tabId, true);
             shownRows.add(row);
             addRow(container, row);

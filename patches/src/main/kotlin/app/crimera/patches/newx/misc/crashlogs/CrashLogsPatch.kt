@@ -63,13 +63,13 @@ val newXCrashLogsPatch =
                 group(Groups.DEBUG_TOOLS) {
                     action(
                         id = "newx.advanced.debug_tools.crash_app",
-                        strings = settingStrings("piko_newx_crash_app_title", summary = "piko_newx_crash_app_summary"),
+                        strings = settingStrings("piko_newx_crash_app"),
                         order = 250,
                         handlerClassDescriptor = CRASH_SETTINGS_ACTION_DESCRIPTOR,
                     )
                     toggle(
                         id = "newx.advanced.debug_tools.crash_post_option",
-                        strings = settingStrings("piko_newx_crash_post_option_title", summary = "piko_newx_crash_post_option_summary"),
+                        strings = settingStrings("piko_newx_crash_post_option"),
                         order = 300,
                         defaultValue = false,
                     )

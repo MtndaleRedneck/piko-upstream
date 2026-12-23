@@ -14,7 +14,7 @@ final class BuiltInSettings {
         SettingsRegistry.registerCategory(
                 ADVANCED_CATEGORY_ID,
                 "piko_newx_category_advanced_title",
-                null,
+                "piko_newx_category_advanced_summary",
                 "ic_vector_wrench",
                 600
         );

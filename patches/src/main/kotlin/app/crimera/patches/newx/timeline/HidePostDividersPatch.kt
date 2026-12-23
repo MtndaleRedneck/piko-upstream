@@ -21,7 +21,6 @@ import app.crimera.patches.common.hasComposeShape
 import app.crimera.patches.common.parameterDescriptors
 import app.crimera.patches.common.valueReachesRegister
 import app.crimera.patches.common.scopedMatchAllOrNull
-import app.crimera.patches.newx.models.resolveMutableMethodOwner
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.fieldAccess
@@ -35,7 +34,6 @@ import app.morphe.util.cloneMutable
 import app.morphe.patcher.util.getReference
 import app.morphe.patcher.util.numberOfParameterRegisters
 import app.morphe.patcher.util.p0Register
-import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
 import app.morphe.patcher.util.registersUsed
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
@@ -77,11 +75,11 @@ private object NewXPostDividerHelperFingerprint : Fingerprint(
  * parameter, which is the only boolean parameter tested with `if-eqz` between the content invoke
  * and the Material3 divider call jumping past the divider.
  */
-private fun Method.resolvePostDividerVisibilityParameterIndex(): Int? {
+internal fun Method.resolvePostDividerVisibilityParameterIndex(): Int? {
     if (!AccessFlags.STATIC.isSet(accessFlags) || returnType != "V") return null
     val parameters = parameterDescriptors()
-    if (!parameters.hasComposeShape(required = listOf(MODIFIER_DESCRIPTOR, "Z", COMPOSER_DESCRIPTOR)) ||
-        parameters.count { it == MODIFIER_DESCRIPTOR } != 1 ||
+    if (parameters.count { it == MODIFIER_DESCRIPTOR } != 1 ||
+        parameters.none { it == "Z" } ||
         parameters.count { it == COMPOSER_DESCRIPTOR } != 1 ||
         parameters.count { it.startsWith(COMPOSE_RUNTIME_INTERNAL_SCOPE) } != 1 ||
         parameters.none { it == INSETS_DESCRIPTOR } ||
@@ -94,7 +92,7 @@ private fun Method.resolvePostDividerVisibilityParameterIndex(): Int? {
     val code = instructions.toList()
     val parameterStart = implementation.registerCount - parameters.size
     val contentRegister = parameterStart + parameters.indexOfFirst { it.startsWith(COMPOSE_RUNTIME_INTERNAL_SCOPE) }
-    val contentIndex = code.indices.filter { index ->
+    val contentCalls = code.indices.filter { index ->
         val call = code[index].getReference<MethodReference>() ?: return@filter false
         call.definingClass.startsWith(COMPOSE_RUNTIME_INTERNAL_SCOPE) &&
             call.name == "invoke" && call.parameterTypes.map(CharSequence::toString) ==
@@ -103,10 +101,14 @@ private fun Method.resolvePostDividerVisibilityParameterIndex(): Int? {
             code[index].registersUsed.firstOrNull()?.let {
                 code.valueReachesRegister(-1, contentRegister, index, it)
             } == true
-    }.singleOrNull() ?: return null
-    val dividerIndex = code.indices.filter { code[it].isMaterial3DividerCall() }.singleOrNull() ?: return null
+    }
+    if (contentCalls.size != 1) return null
+    val contentIndex = requireExactlyOne("NewX post divider content invoke", contentCalls)
+    val dividers = code.indices.filter { code[it].isMaterial3DividerCall() }
+    if (dividers.size != 1) return null
+    val dividerIndex = requireExactlyOne("NewX post divider Material3 call", dividers)
     val addresses = code.runningFold(0) { offset, instruction -> offset + instruction.codeUnits }
-    return parameters.indices.filter { paramIndex ->
+    val visibilityParamIndices = parameters.indices.filter { paramIndex ->
         if (parameters[paramIndex] != "Z") return@filter false
         val visibleRegister = parameterStart + paramIndex
         code.indices.count { index ->
@@ -119,11 +121,13 @@ private fun Method.resolvePostDividerVisibilityParameterIndex(): Int? {
                     target > addresses[dividerIndex] && target in addresses.dropLast(1)
                 } == true
         } == 1
-    }.singleOrNull()
+    }
+    if (visibilityParamIndices.size != 1) return null
+    return requireExactlyOne("NewX post divider visibility parameter", visibilityParamIndices)
 }
 
 /** The boolean must guard only the Material divider after the captured content was rendered. */
-private fun Method.isPostDividerContentHelper(): Boolean =
+internal fun Method.isPostDividerContentHelper(): Boolean =
     resolvePostDividerVisibilityParameterIndex() != null
 
 /** The reply facepile draws another connector behind the stacked reply avatars. */
@@ -206,7 +210,7 @@ private fun Instruction.isDrawModifierCall(): Boolean {
  * method's parameters. The reply facepile renderer collects its avatar list from the post model
  * it received, so a list built from a local or an unrelated model must not match the fingerprint.
  */
-private fun List<Instruction>.readsArrayListFromParameter(
+internal fun List<Instruction>.readsArrayListFromParameter(
     readIndex: Int,
     firstParameterRegister: Int,
     registerCount: Int,
@@ -354,15 +358,19 @@ private fun List<Instruction>.inlineContentLambda(
 
 /**
  * Zero-key lazy items whose inline content lambda resolves to a case block that draws a Material3
- * divider.
+ * divider. The block lookup is injected so the selection predicate can be exercised against fixture
+ * bytecode without an APK being patched.
  */
-private fun List<Instruction>.timelineModuleDividerItemIndices(): List<Int> =
+internal fun List<Instruction>.timelineModuleDividerItemIndices(
+    contentLambdaBlock: (adapterType: String, discriminator: Int) -> List<Instruction>?,
+): List<Int> =
     indices.filter { index ->
         val contentParamIndex = this[index].lazyListItemContentParameterIndex() ?: return@filter false
         if (!isZeroKeyLazyItem(index, this[index])) return@filter false
         val contentRegister = this[index].registersUsed.getOrNull(contentParamIndex) ?: return@filter false
         val lambda = inlineContentLambda(contentRegister, index) ?: return@filter false
-        val block = dividerLambdaCaseBlock(lambda.adapterType, lambda.discriminator) ?: return@filter false
+        val block =
+            contentLambdaBlock(lambda.adapterType, lambda.discriminator) ?: return@filter false
         block.any(Instruction::isMaterial3DividerCall)
     }
 
@@ -416,25 +424,45 @@ private fun Instruction.isMaterial3DividerCall(): Boolean {
  * sites change between releases, instead of hooking individual calls in one renderer.
  */
 private fun patchPostDividerHelper(
-    method: MutableMethod,
+    helper: MethodReference,
     setting: ToggleSettingDefinition,
 ) {
+    val helperClass = mutableClassDefBy(helper.definingClass)
+    val parameterTypes = helper.parameterTypes.map(CharSequence::toString)
+    val method =
+        requireExactlyOne(
+            "NewX post divider helper method",
+            helperClass.methods.filter { candidate ->
+                candidate.name == helper.name &&
+                    candidate.parameterTypes.map(CharSequence::toString) == parameterTypes
+            },
+        ) { it.toString() }
+    val modifierRegister = method.p0Register + requireExactlyOne(
+        "NewX post divider helper modifier parameter",
+        parameterTypes.indices.filter { parameterTypes[it] == MODIFIER_DESCRIPTOR },
+    )
     val showDividerParamIndex =
         method.resolvePostDividerVisibilityParameterIndex()
             ?: throw PatchException("NewX post divider helper visibility parameter could not be resolved: $method")
     val showDividerRegister = method.p0Register + showDividerParamIndex
-    if (showDividerRegister > 255) {
+    if (modifierRegister > 255 || showDividerRegister > 255) {
         throw PatchException(
-            "NewX post divider helper parameter exceeds bytecode register limits: v$showDividerRegister",
+            "NewX post divider helper parameters exceed bytecode register limits: " +
+                "v$modifierRegister, v$showDividerRegister",
         )
     }
     val read =
         setting.injectRead(
             method = method,
             index = 0,
-            excludedRegisters = listOf(showDividerRegister),
+            excludedRegisters = listOf(modifierRegister, showDividerRegister),
             registerConstraint = SettingReadRegisterConstraint.FOUR_BIT,
         )
+    if (read.register == modifierRegister || read.register == showDividerRegister) {
+        throw PatchException(
+            "NewX post divider setting register aliases a helper parameter: v${read.register}",
+        )
+    }
     // The helper's original first instruction sits directly behind the injected read, so
     // `Target.Original` keeps a disabled setting on the unmodified path.
     method.insertHook(index = read.nextIndex, relocateBranchTargets = false) {
@@ -575,7 +603,9 @@ private fun resolveTimelineModuleDividerTargets(builderMethod: Method): List<Tim
     val targets =
         candidateMethods.flatMap { candidate ->
             val instructions = candidate.implementation?.instructions?.toList() ?: return@flatMap emptyList()
-            instructions.timelineModuleDividerItemIndices().map { callIndex ->
+            instructions.timelineModuleDividerItemIndices { adapterType, discriminator ->
+                dividerLambdaCaseBlock(adapterType, discriminator)
+            }.map { callIndex ->
                 TimelineModuleDividerTarget(method = candidate, callIndex = callIndex)
             }
         }
@@ -604,8 +634,17 @@ private fun patchTimelineModuleDividers(
             val originalRegisterCount =
                 originalMethod.implementation?.registerCount
                     ?: throw PatchException("NewX timeline module divider owner has no implementation")
-            val (owner, mutableOriginal) =
-                originalMethod.resolveMutableMethodOwner("NewX mutable timeline module divider owner")
+            val owner = mutableClassDefBy(originalMethod.definingClass)
+            val mutableOriginal =
+                requireExactlyOne(
+                    label = "NewX mutable timeline module divider owner",
+                    candidates = owner.methods.filter { method ->
+                        method.name == originalMethod.name &&
+                            method.returnType == originalMethod.returnType &&
+                            method.parameterTypes.map(CharSequence::toString) ==
+                            originalMethod.parameterTypes.map(CharSequence::toString)
+                    },
+                )
             val method =
                 mutableOriginal.cloneMutable(
                     additionalRegisters = mutableOriginal.numberOfParameterRegisters + 2,
@@ -614,7 +653,10 @@ private fun patchTimelineModuleDividers(
             owner.methods.add(method)
 
             // cloneMutable prepends parameter-preserving moves, shifting instruction indices.
-            val callIndices = method.instructions.toList().timelineModuleDividerItemIndices()
+            val callIndices =
+                method.instructions.toList().timelineModuleDividerItemIndices { adapterType, discriminator ->
+                    dividerLambdaCaseBlock(adapterType, discriminator)
+                }
             if (callIndices.size != groupTargets.size) {
                 throw PatchException(
                     "Expected ${groupTargets.size} NewX timeline module divider item(s) after clone " +
@@ -653,7 +695,7 @@ val newXHidePostDividersPatch =
             newXToggle(
                 id = "newx.timeline.hide_post_dividers",
                 category = Categories.TIMELINE,
-                strings = settingStrings("piko_newx_hide_post_dividers_title", summary = "piko_newx_hide_post_dividers_summary"),
+                strings = settingStrings("piko_newx_hide_post_dividers"),
                 order = 325,
                 defaultValue = false,
             )

@@ -1,0 +1,334 @@
+package app.crimera.patches.newx.timeline
+
+import app.crimera.bytecode.RegisterLimit
+import app.crimera.bytecode.Target
+import app.crimera.bytecode.fieldReference
+import app.crimera.bytecode.insertHook
+import app.crimera.bytecode.methodReference
+import app.crimera.patches.common.requireExactlyOne
+import app.crimera.patches.common.scopedMatchAll
+import app.crimera.patches.newx.misc.inlineactions.controlFlowSuccessors
+import app.crimera.patches.newx.misc.inlineactions.parameterRegister
+import app.crimera.patches.newx.utils.DetachedNewXMethodBatch
+import app.morphe.patcher.Fingerprint
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.instructions
+import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.patch
+import app.morphe.patcher.util.getReference
+import app.morphe.patcher.util.registersUsed
+import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction35c
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+
+private const val GLASS = "Lcom/x/ui/common/glass/c;"
+private const val BRIDGE = "Lapp/morphe/extension/newx/misc/ClassicComposeBar;"
+private const val OBJ = "Ljava/lang/Object;"
+private const val LIST = "Ljava/util/List;"
+private const val ARRAY = "[Ljava/lang/Object;"
+private const val FN0 = "Lkotlin/jvm/functions/Function0;"
+private const val FN1 = "Lkotlin/jvm/functions/Function1;"
+private const val NAV = "Lcom/x/navigation/cf;"
+private const val DATA = "Lcom/x/main/api/landing/l1;"
+private const val HIGHLIGHT = "Lapp/morphe/extension/newx/misc/GlassComposeHighlight;"
+private const val HOST = "Lcom/x/main/e0;"
+
+/** Extends only the glass presentation list, leaving the host tab map and callbacks untouched. */
+internal fun installClassicComposeGlassHooks(batch: DetachedNewXMethodBatch) {
+    val hostMatch = requireExactlyOne("NewX main navigation renderer", Fingerprint(definingClass = HOST, name = "h", returnType = "V").scopedMatchAll())
+    val host = batch.draft(hostMatch.classDef, hostMatch.method)
+    val display = requireExactlyOne("NewX glass presentation boundary", host.instructions.indices.filter { index ->
+        val ref = host.instructions[index].getReference<MethodReference>()
+        ref?.definingClass == GLASS && ref.name == "f" && ref.parameterTypes.size == 20
+    })
+    val shown = host.instructions[display].registersUsed
+    if (shown.size != 20 || shown[5] != 5 || shown[11] != 11 || shown[18] != 18) throw PatchException("Glass presentation registers moved")
+    val toList = (display - 1 downTo 0).firstOrNull { index ->
+        val ref = host.instructions[index].getReference<MethodReference>()
+        ref?.definingClass == "Lkotlin/collections/CollectionsKt;" && ref.name == "toList" && ref.returnType == LIST
+    } ?: throw PatchException("Glass presentation list moved")
+    val result = host.instructions[toList + 1] as? OneRegisterInstruction
+    if (result?.opcode != Opcode.MOVE_RESULT_OBJECT || result.registerA != 12) throw PatchException("Glass list result moved")
+    // At the creation of the renderer-only list, v11 is Composer and v3 is the native selection.
+    host.insertHook(index = toList + 2, excludedRegisters = listOf(12, 11, 3), relocateBranchTargets = false) {
+        invokeStatic(methodReference("$BRIDGE->glassItems($LIST$OBJ$OBJ)$LIST"), 12, 11, 3)
+        moveResult(12, LIST)
+    }
+
+    val iconMatch = requireExactlyOne("NewX glass navigation content closure", Fingerprint(definingClass = "Lcom/x/main/j;", name = "invoke",
+        parameters = List(4) { OBJ }, returnType = OBJ).scopedMatchAll())
+    val icon = batch.draft(iconMatch.classDef, iconMatch.method)
+    val paint = requireExactlyOne("NewX glass navigation glyph", icon.instructions.indices.filter { index ->
+        val ref = icon.instructions[index].getReference<MethodReference>()
+        ref?.definingClass == HOST && ref.name == "r" && ref.parameterTypes.size == 8
+    })
+    val contentKey = icon.parameterRegister(0)
+    val iconArgs = icon.instructions[paint].registersUsed
+    if (iconArgs.size != 8 || iconArgs[2] != 28) throw PatchException("Glass glyph registers moved")
+    val iconCast = (paint - 1 downTo 0).firstOrNull { index ->
+        val insn = icon.instructions[index]
+        insn.opcode == Opcode.CHECK_CAST && (insn as? OneRegisterInstruction)?.registerA == 0 &&
+            insn.getReference<com.android.tools.smali.dexlib2.iface.reference.TypeReference>()?.type == NAV
+    } ?: throw PatchException("Glass presentation key cast moved")
+    icon.insertHook(index = paint, excludedRegisters = iconArgs + contentKey, relocateBranchTargets = true) {
+        val raw = scratchRegister(RegisterLimit.FOUR_BIT)
+        val data = scratchRegister(RegisterLimit.FOUR_BIT)
+        move(raw, contentKey, OBJ)
+        move(data, iconArgs[2], OBJ)
+        invokeStatic(methodReference("$BRIDGE->glassIconData($OBJ$OBJ)$OBJ"), raw, data)
+        moveResult(data, OBJ)
+        checkCast(data, DATA)
+        move(iconArgs[2], data, DATA)
+    }
+    icon.insertHook(index = iconCast, excludedRegisters = listOf(0, contentKey), relocateBranchTargets = true) {
+        invokeStatic(methodReference("$BRIDGE->glassIconCarrier($OBJ)$OBJ"), 0)
+        moveResult(0, OBJ)
+    }
+
+    val rowMatch = requireExactlyOne("NewX glass navigation item renderer", Fingerprint(definingClass = GLASS, name = "g", returnType = "V").scopedMatchAll())
+    val row = batch.draft(rowMatch.classDef, rowMatch.method)
+    val rowList = row.parameterRegister(5)
+    val tap = requireExactlyOne("NewX glass selectable tap", row.instructions.indices.filter { index ->
+        val ref = row.instructions[index].getReference<MethodReference>()
+        ref?.definingClass == "Landroidx/compose/foundation/selection/c;" && ref.name == "b" && ref.parameterTypes.getOrNull(6) == FN0
+    })
+    val tapArgs = row.instructions[tap].registersUsed
+    if (tapArgs.size != 8 || tapArgs[6] != 33 || rowList != 41) throw PatchException("Glass tap registers moved")
+    row.insertHook(index = tap, excludedRegisters = tapArgs + listOf(5, rowList), relocateBranchTargets = true) {
+        val click = scratchRegister(RegisterLimit.FOUR_BIT)
+        move(click, tapArgs[6], FN0)
+        invokeStatic(methodReference("$BRIDGE->glassClick($OBJ$FN0)$FN0"), 5, click)
+        moveResult(click, FN0)
+        checkCast(click, FN0)
+        move(tapArgs[6], click, FN0)
+    }
+    val pointer = requireExactlyOne("NewX glass drag handler", row.instructions.indices.filter { index ->
+        val ref = row.instructions[index].getReference<MethodReference>()
+        ref?.definingClass == "Lcom/x/ui/common/glass/w0;" && ref.name == "<init>" && ref.parameterTypes.lastOrNull() == FN1
+    })
+    val pointerArgs = row.instructions[pointer].registersUsed
+    if (pointerArgs.size != 8 || pointerArgs.last() != 9) throw PatchException("Glass drag registers moved")
+    row.insertHook(index = pointer, excludedRegisters = pointerArgs + listOf(rowList, 13, 14, 15), relocateBranchTargets = false) {
+        val saved = scratchRegister(RegisterLimit.BYTE)
+        move(saved, 13, ARRAY)
+        move(13, rowList, LIST)
+        invokeStatic(methodReference("$BRIDGE->glassDrag($LIST$FN1)$FN1"), 13, 9)
+        moveResult(9, FN1)
+        checkCast(9, FN1)
+        move(13, saved, ARRAY)
+    }
+    val subscribe = requireExactlyOne("NewX glass pointer key boundary", row.instructions.indices.filter { index ->
+        val ref = row.instructions[index].getReference<MethodReference>()
+        ref?.definingClass == "Landroidx/compose/ui/input/pointer/h0;" && ref.name == "d" && ref.parameterTypes.getOrNull(1) == ARRAY
+    })
+    val pointerInput = row.instructions[subscribe].registersUsed
+    if (pointerInput.size != 3 || pointerInput[1] != 13) throw PatchException("Glass pointer input registers moved")
+    row.insertHook(index = subscribe, excludedRegisters = pointerInput + listOf(rowList, 15), relocateBranchTargets = false) {
+        val saved = scratchRegister(RegisterLimit.BYTE)
+        move(saved, 2, OBJ)
+        move(2, rowList, LIST)
+        invokeStatic(methodReference("$BRIDGE->glassPointerKeys($ARRAY$LIST)$ARRAY"), 13, 2)
+        moveResult(13, ARRAY)
+        checkCast(13, ARRAY)
+        move(2, saved, OBJ)
+    }
+    installFullGlassComposePaint(row)
+}
+
+private fun installFullGlassComposePaint(row: app.morphe.patcher.util.proxy.mutableTypes.MutableMethod) {
+    val modifier = "Landroidx/compose/ui/Modifier;"
+    val paintFunction = "Lkotlin/jvm/functions/Function1;"
+    val boundary = requireExactlyOne("NewX glass Compose artwork modifier", row.instructions.indices.filter { i ->
+        row.instructions[i].getReference<MethodReference>()?.toString() == "$GLASS->x($modifier" + "Z$FN0)$modifier"
+    })
+    val innerFrame = requireExactlyOne("NewX glass Compose inner frame before artwork wrapping", (boundary - 16 until boundary).filter { i ->
+        row.instructions[i].getReference<MethodReference>()?.toString() ==
+            "Landroidx/compose/foundation/layout/v3;->B($modifier" + "Landroidx/compose/ui/i;I)$modifier"
+    })
+    val layout = "Landroidx/compose/ui/layout/n;->m($modifier" + "Lkotlin/jvm/functions/Function3;)$modifier"
+    val animation = requireExactlyOne("NewX native exact-slot coordinator", (innerFrame - 18 until innerFrame).filter { i ->
+        row.instructions[i].getReference<MethodReference>()?.toString() == layout &&
+            row.instructions[i].registersUsed == listOf(14, 0) &&
+            row.instructions[i - 1].getReference<MethodReference>()?.definingClass == "Lcom/x/ui/common/glass/x0;"
+    })
+    val center = requireExactlyOne("NewX native child-centering coordinator", (animation + 1 until innerFrame).filter { i ->
+        row.instructions[i].getReference<MethodReference>()?.toString() == layout &&
+            row.instructions[i].registersUsed == listOf(0, 4) &&
+            row.instructions[i - 1].getReference<MethodReference>()?.definingClass == "Lcom/x/spaces/ui/room/participants/e;"
+    })
+    val materialize = "Landroidx/compose/ui/a;->d(Landroidx/compose/runtime/Composer;$modifier)$modifier"
+    val outer = requireExactlyOne("NewX glass centered item Box", (animation - 55 until animation).filter { i ->
+        row.instructions[i].getReference<MethodReference>()?.toString() == materialize &&
+            row.instructions[i].registersUsed == listOf(15, 1)
+    })
+    val itemSave = row.instructions[outer - 6] as? TwoRegisterInstruction
+    val outerResult = row.instructions[outer + 1] as? OneRegisterInstruction
+    val compareSelected = row.instructions[animation - 9] as? TwoRegisterInstruction
+    val animatedGate = row.instructions[animation - 5] as? OneRegisterInstruction
+    val animatedResult = row.instructions[animation + 1] as? OneRegisterInstruction
+    val result = row.instructions.getOrNull(boundary + 1) as? OneRegisterInstruction
+    val content = requireExactlyOne("NewX glass Compose artwork layout", (boundary + 2..boundary + 75).filter { i ->
+        row.instructions.getOrNull(i)?.getReference<MethodReference>()?.toString() ==
+            "Landroidx/compose/runtime/internal/g;->invoke($OBJ$OBJ$OBJ$OBJ)$OBJ"
+    })
+    val item = row.instructions[content - 1] as? TwoRegisterInstruction
+    if (center <= animation || row.instructions[innerFrame].registersUsed != listOf(0, 4, 5) ||
+        itemSave?.opcode != Opcode.MOVE_OBJECT_FROM16 || itemSave.registerA != 23 || itemSave.registerB != 5 ||
+        outerResult?.opcode != Opcode.MOVE_RESULT_OBJECT || outerResult.registerA != 1 ||
+        compareSelected?.opcode != Opcode.IF_NE || compareSelected.registerA != 3 || compareSelected.registerB != 9 ||
+        animatedGate?.opcode != Opcode.IF_EQZ || animatedGate.registerA != 42 ||
+        animatedResult?.opcode != Opcode.MOVE_RESULT_OBJECT || animatedResult.registerA != 0 ||
+        result?.opcode != Opcode.MOVE_RESULT_OBJECT || result.registerA != 0 ||
+        item?.opcode != Opcode.MOVE_OBJECT_FROM16 || item.registerA != 3 || item.registerB != 23
+    ) throw PatchException("Native glass Compose artwork registers moved")
+    val paint = methodReference("Lapp/morphe/extension/newx/misc/FullGlassComposePaint;->forItem($OBJ$OBJ)$paintFunction")
+    val composeIcon = fieldReference(CURRENT_COMPOSE_ICON)
+    val draw = methodReference("Landroidx/compose/ui/draw/j;->f($modifier$paintFunction)$modifier")
+    // Animated branch: attach outside both x0 and participants/e, which may measure the
+    // downstream artwork at smaller bounds despite reporting the exact frame to their parent.
+    // Do not replace v14: it's the stock modifier reused by the list on other iterations.
+    row.insertHook(animation, excludedRegisters = listOf(0, 14, 23), relocateBranchTargets = false) {
+        val callback = scratchRegister(RegisterLimit.FOUR_BIT)
+        val icon = scratchRegister(RegisterLimit.BYTE)
+        move(callback, 23, OBJ)
+        sget(icon, composeIcon)
+        invokeStatic(paint, callback, icon)
+        moveResult(callback, paintFunction)
+        ifEqz(callback, Target.Original)
+        invokeStatic(draw, 14, callback)
+        moveResult(callback, modifier)
+        invokeStatic(methodReference(layout), callback, 0)
+        moveResult(0, modifier)
+        goto(Target.AfterOriginal(2))
+    }
+    // The plain arm's outer Box clears its child's size minima. Attach to the Box's
+    // own exact slot, not its narrower child. Use the same plain-arm gates as stock.
+    row.insertHook(outer, excludedRegisters = listOf(1, 3, 9, 15, 23, 42), relocateBranchTargets = true) {
+        val callback = scratchRegister(RegisterLimit.FOUR_BIT)
+        val icon = scratchRegister(RegisterLimit.BYTE)
+        move(callback, 42, "Z")
+        ifEqz(callback, Target.Local("plain"))
+        ifNe(3, 9, Target.Original)
+        label("plain")
+        move(callback, 23, OBJ)
+        sget(icon, composeIcon)
+        invokeStatic(paint, callback, icon)
+        moveResult(callback, paintFunction)
+        ifEqz(callback, Target.Original)
+        invokeStatic(draw, 1, callback)
+        moveResult(1, modifier)
+    }
+}
+
+private const val SELECTION = "Lcom/x/ui/common/glass/s0;"
+private const val GEOMETRY = "Lcom/x/ui/common/glass/i1;"
+private const val DRAW_SCOPE = "Landroidx/compose/ui/graphics/drawscope/d;"
+private const val COMPACT = "Lapp/morphe/extension/newx/timeline/CompactGlassPaint;"
+
+private fun rememberIndicatorSlots(row: app.morphe.patcher.util.proxy.mutableTypes.MutableMethod) {
+    val selection = SELECTION
+    if (row.parameterTypes.getOrNull(1)?.toString() != selection || row.parameterTypes.getOrNull(5)?.toString() != LIST) {
+        throw PatchException("Glass highlight selection geometry moved")
+    }
+    row.addInstructions(0, """
+        move-object/from16 t0, p1
+        move-object/from16 t1, p5
+        invoke-static {t0, t1}, $HIGHLIGHT->rememberSlots($OBJ$LIST)V
+    """.trimIndent())
+}
+
+// Compact and the optional in-bar Compose action share the stock painter. Install once.
+internal val glassIndicatorPaintPatch = patch {
+    execute {
+        val batch = DetachedNewXMethodBatch()
+        val row = requireExactlyOne("NewX glass navigation indicator items", Fingerprint(
+            definingClass = GLASS, name = "g", returnType = "V",
+        ).scopedMatchAll())
+        rememberIndicatorSlots(batch.draft(row.classDef, row.method))
+        installGlassIndicatorPaint(batch)
+        batch.commit()
+    }
+}
+
+private fun installGlassIndicatorPaint(batch: DetachedNewXMethodBatch) {
+    val geometry = GEOMETRY
+    val drawMatch = requireExactlyOne("NewX native glass indicator draw", Fingerprint(
+        definingClass = "Lcom/x/cashtag/s1;", name = "invoke", parameters = listOf(OBJ), returnType = OBJ,
+    ).scopedMatchAll())
+    val draw = batch.draft(drawMatch.classDef, drawMatch.method)
+    val body = draw.instructions
+    val pivot = requireExactlyOne("native indicator corner radius", body.indices.filter { i ->
+        val call = body[i]
+        call.getReference<MethodReference>()?.toString() == "Ljava/lang/Math;->min(FF)F" &&
+            body.subList(maxOf(0, i - 3), i).any {
+                it.getReference<com.android.tools.smali.dexlib2.iface.reference.FieldReference>()?.toString() == "$geometry->i:I"
+            }
+    })
+    val frame = body.take(pivot).takeLast(135)
+    fun has(prefix: String) = body.take(pivot).any { it.getReference<com.android.tools.smali.dexlib2.iface.reference.TypeReference>()?.type == prefix }
+    if (body[pivot].registersUsed != listOf(1, 2) || !has(SELECTION) || !has(geometry) || !has(DRAW_SCOPE) ||
+        frame.none { it.getReference<MethodReference>()?.toString() == "$geometry->a([FF)F" }) {
+        throw PatchException("Native indicator bounds, state or scope moved")
+    }
+    // Stock packs radiusX and radiusY from one value. Compact has different X/Y scales;
+    // compensate each independently, so the round fallback renders round after paint scaling.
+    val cornerBits = (pivot + 1 until minOf(pivot + 45, body.size)).filter { i ->
+        body[i].getReference<MethodReference>()?.toString() == "Ljava/lang/Float;->floatToRawIntBits(F)I" &&
+            body[i].registersUsed == listOf(9)
+    }
+    if (cornerBits.size != 2 || cornerBits[1] - cornerBits[0] != 3) {
+        throw PatchException("NewX native corner radius packing moved")
+    }
+    val (firstRadius, secondRadius) = cornerBits
+    fun matchesOne(index: Int, opcode: Opcode, register: Int): Boolean {
+        val instruction = body.getOrNull(index) as? OneRegisterInstruction ?: return false
+        return instruction.opcode == opcode && instruction.registerA == register
+    }
+    fun matchesTwo(index: Int, opcode: Opcode, dest: Int, source: Int): Boolean {
+        val instruction = body.getOrNull(index) as? TwoRegisterInstruction ?: return false
+        return instruction.opcode == opcode && instruction.registerA == dest && instruction.registerB == source
+    }
+    // Stock snapshots the adjusted float width in v18 and then reuses v0/v1 as a
+    // long pair. v1 at either radius call is LongHi, not the width. v8 has no read
+    // after the int-to-long here until the second radius overwrites it with its result.
+    val edges = draw.controlFlowSuccessors() ?: throw PatchException("Native corner flow is unverifiable")
+    fun hasSinglePredecessor(index: Int): Boolean =
+        edges.indices.filter { index in edges[it] } == listOf(index - 1)
+    if (!matchesTwo(firstRadius - 5, Opcode.MOVE_FROM16, 18, 1) ||
+        !matchesTwo(firstRadius - 4, Opcode.INT_TO_LONG, 0, 8) ||
+        listOf(Opcode.SHL_LONG, Opcode.AND_LONG_2ADDR, Opcode.OR_LONG_2ADDR) !=
+            body.subList(firstRadius - 3, firstRadius).map { it.opcode } ||
+        (firstRadius - 3 until firstRadius).any { 8 in body[it].registersUsed || 18 in body[it].registersUsed } ||
+        !matchesOne(firstRadius + 1, Opcode.MOVE_RESULT, 0) ||
+        !matchesTwo(firstRadius + 2, Opcode.INT_TO_LONG, 0, 0) ||
+        !matchesOne(secondRadius + 1, Opcode.MOVE_RESULT, 8) ||
+        (firstRadius - 4..secondRadius + 1).any { !hasSinglePredecessor(it) }
+    ) throw PatchException("Native corner width snapshot or scratch register changed")
+    val implementation = draw.implementation ?: throw PatchException("Native glass draw body missing")
+    for ((index, axis) in cornerBits.zip(listOf("X", "Y"))) {
+        implementation.replaceInstruction(index, BuilderInstruction35c(Opcode.INVOKE_STATIC, 3,
+            8, 2, 9, 0, 0, methodReference("$COMPACT->corner${axis}Bits(FFF)I")))
+    }
+    draw.addInstructions(firstRadius, "move/from16 v8, v18")
+    // The donor already resolved RTL x, y, width and height. Preserve its center and let its
+    // own min(width,height) corner radius, drawing, color, and animation consume the new bounds.
+    draw.addInstructions(pivot, """
+        invoke-static {v7, v11, v12, v1, v2}, $HIGHLIGHT->insets($OBJ$OBJ${OBJ}FF)[F
+        move-result-object t0
+        if-eqz t0, :piko_stock_indicator_geometry
+        const/4 t1, 0x0
+        aget t2, t0, t1
+        add-float/2addr v0, t2
+        sub-float/2addr v1, t2
+        sub-float/2addr v1, t2
+        const/4 t1, 0x1
+        aget t2, t0, t1
+        add-float/2addr v3, t2
+        sub-float/2addr v2, t2
+        sub-float/2addr v2, t2
+        :piko_stock_indicator_geometry
+        nop
+    """.trimIndent())
+}

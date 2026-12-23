@@ -5,9 +5,6 @@ import app.crimera.bytecode.insertHook
 import app.crimera.bytecode.methodReference
 import app.crimera.patches.newx.misc.inlineactions.provesValueFromInstruction
 import app.crimera.patches.newx.models.fieldForToStringLabel
-import app.crimera.patches.newx.models.patchBridge
-import app.crimera.patches.newx.models.requireBridge
-import app.crimera.patches.newx.models.requireSingleInstanceField
 import app.crimera.patches.newx.settings.Categories
 import app.crimera.patches.settings.MultiChoiceSettingDefinition
 import app.crimera.patches.settings.SettingReadRegisterConstraint
@@ -124,7 +121,7 @@ val customizeNewXMediaSheetPatch =
                 category(Categories.POST_ACTIONS_MEDIA) {
                     multiChoice(
                         id = "newx.content.hidden_media_sheet_items",
-                        strings = settingStrings("piko_newx_media_sheet_items_title", summary = "piko_newx_media_sheet_items_summary"),
+                        strings = settingStrings("piko_newx_media_sheet_items"),
                         order = 160,
                         defaultValue = emptySet(),
                         options =
@@ -230,7 +227,12 @@ private fun resolveMediaSheetLabelModel(match: Match): ResolvedMediaSheetLabel {
         throw PatchException("NewX media-sheet title must be a public row field of type $labelBase: $labelField")
     }
 
-    val labelResourceField = labelClass.requireSingleInstanceField(INT_DESCRIPTOR, "media-sheet label resource field")
+    val labelResourceFields =
+        labelClass.fields.filter { field ->
+            !AccessFlags.STATIC.isSet(field.accessFlags) && field.type == INT_DESCRIPTOR
+        }
+    val labelResourceField =
+        requireExactlyOne("NewX media-sheet label resource field in ${labelClass.type}", labelResourceFields)
 
     return ResolvedMediaSheetLabel(
         rowDescriptor = rowClass.type,
@@ -254,7 +256,7 @@ private fun filterMediaSheetOptions(
             ) return@mapIndexedNotNull null
             val result = instructions.getOrNull(index + 1) as? OneRegisterInstruction ?: return@mapIndexedNotNull null
             if (result.opcode != Opcode.MOVE_RESULT_OBJECT) return@mapIndexedNotNull null
-            Triple(index, reference, result.registerA).takeIf {
+            (index to reference).takeIf {
                 instructions.withIndex().any { (callIndex, call) ->
                     if (callIndex <= index + 1 || call.opcode !in STATIC_INVOKE_OPCODES) return@any false
                     val renderer = call.getReference<MethodReference>() ?: return@any false
@@ -265,9 +267,21 @@ private fun filterMediaSheetOptions(
                 }
             }
         }
-    val (conversionIndex, conversionReference, resultRegister) =
-        requireExactlyOne("NewX media-sheet immutable list conversion", conversions)
-    val insertionIndex = conversionIndex + 2
+    val conversion = requireExactlyOne("NewX media-sheet immutable list conversion", conversions)
+    val conversionIndex = conversion.first
+    val conversionReference = conversion.second
+
+    val resultIndex = conversionIndex + 1
+    val resultInstruction = method.instructions.getOrNull(resultIndex)
+    if (resultInstruction?.opcode != Opcode.MOVE_RESULT_OBJECT) {
+        throw PatchException(
+            "NewX media-sheet immutable list conversion has no object result in $method: " +
+                "$resultInstruction",
+        )
+    }
+    val resultRegister = (resultInstruction as OneRegisterInstruction).registerA
+
+    val insertionIndex = resultIndex + 1
     val implementation =
         method.implementation
             ?: throw PatchException("NewX media-sheet builder has no implementation: $method")
@@ -302,16 +316,23 @@ private fun filterMediaSheetOptions(
 }
 
 private fun patchMediaSheetLabelBridge(model: ResolvedMediaSheetLabel) {
-    val bridge =
-        mutableClassDefBy(MEDIA_SHEET_FILTER_DESCRIPTOR)
-            .requireBridge(LABEL_BRIDGE_NAME, OBJECT_DESCRIPTOR, INT_DESCRIPTOR)
+    val extensionClass = mutableClassDefBy(MEDIA_SHEET_FILTER_DESCRIPTOR)
+    val bridges =
+        extensionClass.methods.filter { method ->
+            method.name == LABEL_BRIDGE_NAME &&
+                method.parameterTypes.map(CharSequence::toString) == listOf(OBJECT_DESCRIPTOR) &&
+                method.returnType == INT_DESCRIPTOR
+        }
+    val bridge = requireExactlyOne("NewX media-sheet label bridge in $MEDIA_SHEET_FILTER_DESCRIPTOR", bridges)
     val register = bridge.p0Register
     if (register > 15) {
         throw PatchException(
-            "NewX media-sheet label bridge needs a 4-bit parameter register, found v$register in $bridge",
+            "NewX media-sheet label bridge needs a 4-bit parameter register, found v$register in " +
+                "$bridge",
         )
     }
-    bridge.patchBridge {
+
+    bridge.insertHook(0, relocateBranchTargets = false) {
         checkCast(register, model.rowDescriptor)
         iget(register, register, model.labelField)
         checkCast(register, model.labelDescriptor)

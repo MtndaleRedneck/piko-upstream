@@ -69,6 +69,10 @@ public final class NavBarConfig {
         return result;
     }
 
+    int composeSlot(List<String> nativeShown) {
+        return ClassicComposePlacement.slot(nativeShown.size(), isHidden(ClassicComposePlacement.ID), MAX_VISIBLE_ITEMS);
+    }
+
     public void saveOrder(List<String> tabs) {
         order.save(String.join(",", tabs));
     }

@@ -42,13 +42,13 @@ private val spacesBarRefreshFingerprint =
             ),
     )
 
-private data class SpacesBarStateFlowUpdate(
+internal data class SpacesBarStateFlowUpdate(
     val field: FieldReference,
     val setValueMethod: MethodReference,
     val isInterfaceCall: Boolean,
 )
 
-private fun resolveSpacesBarItemsStateFlowUpdate(method: Method): SpacesBarStateFlowUpdate {
+internal fun resolveSpacesBarItemsStateFlowUpdate(method: Method): SpacesBarStateFlowUpdate {
     val instructions =
         method.implementation?.instructions?.toList()
             ?: throw PatchException("Method has no implementation: ${method.definingClass}->${method.name}")
@@ -114,7 +114,7 @@ val newXHideSpacesBarPatch =
             newXToggle(
                 id = "newx.timeline.hide_spaces_bar",
                 category = Categories.TIMELINE,
-                strings = settingStrings("piko_newx_hide_spaces_bar_title", summary = "piko_newx_hide_spaces_bar_summary"),
+                strings = settingStrings("piko_newx_hide_spaces_bar"),
                 order = 250,
                 defaultValue = false,
             )

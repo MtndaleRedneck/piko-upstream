@@ -92,6 +92,12 @@ public enum TwitterTheme {
         );
     }
 
+    static boolean isDarkModeActive(Context context) {
+        String mode = hostPreferenceString(context, DARK_MODE_STATE_KEY, SYSTEM_NIGHT_MODE);
+        return FORCED_DARK_NIGHT_MODE.equals(mode)
+                || (SYSTEM_NIGHT_MODE.equals(mode) && isSystemDark(preferenceContext(context)));
+    }
+
     static Accent resolveAccent(String preferenceValue) {
         if (preferenceValue != null) {
             for (Accent accent : Accent.values()) {

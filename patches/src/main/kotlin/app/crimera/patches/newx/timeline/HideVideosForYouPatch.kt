@@ -24,7 +24,7 @@ val newXHideVideosForYouPatch =
             category(Categories.CONTENT) {
                 toggle(
                     id = "newx.content.hide_videos_for_you",
-                    strings = settingStrings("piko_newx_hide_videos_for_you_title", summary = "piko_newx_hide_videos_for_you_summary"),
+                    strings = settingStrings("piko_newx_hide_videos_for_you"),
                     order = 260,
                     defaultValue = false,
                 )

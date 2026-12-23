@@ -6,7 +6,7 @@ import android.os.Build;
 import android.util.TypedValue;
 
 import app.morphe.extension.crimera.sheet.SheetTheme;
-import app.morphe.extension.crimera.settings.SettingsRegistry;
+import app.morphe.extension.newx.theme.DynamicColorPalette;
 import app.morphe.extension.newx.theme.TwitterTheme;
 
 /**
@@ -14,7 +14,6 @@ import app.morphe.extension.newx.theme.TwitterTheme;
  * host's selected Twitter accent; dynamic accent colors remain limited to the patched Blue palette.
  */
 public final class Theme {
-    private static final String THEME_SETTING = "newx.theme.dark_style";
     private static final String THEME_DEFAULT = "default";
     private static final String THEME_MATERIAL = "material";
     private static final String THEME_CONTRAST = "contrast";
@@ -61,18 +60,12 @@ public final class Theme {
 
     public static SettingsSnapshot snapshot() {
         String theme = themeStyle();
-        boolean dynamicColors =
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                        && !THEME_DIM.equals(theme)
-                        && !THEME_DEFAULT.equals(theme);
+        boolean dynamicColors = usesDynamicColors(theme);
         return new SettingsSnapshot(dynamicColors, theme);
     }
 
     static String themeStyle() {
-        return resolveThemeStyle(
-                SettingsRegistry.isRegistered(THEME_SETTING),
-                SettingsRegistry.getStringOrDefault(THEME_SETTING, THEME_CONTRAST)
-        );
+        return DynamicColorPalette.themeStyle();
     }
 
     /**
@@ -85,6 +78,7 @@ public final class Theme {
         if (THEME_DEFAULT.equals(settingValue)) return THEME_DEFAULT;
         if (THEME_MATERIAL.equals(settingValue)) return THEME_MATERIAL;
         if (THEME_DIM.equals(settingValue)) return THEME_DIM;
+        if (DynamicColorPalette.isCharcoalStyle(settingValue)) return settingValue;
         return THEME_CONTRAST;
     }
 
@@ -106,6 +100,9 @@ public final class Theme {
 
     private static int surfaceColor(Context context, boolean dynamicColors, String theme) {
         if (isDark(context)) {
+            if (DynamicColorPalette.isCharcoalStyle(theme)) {
+                return DynamicColorPalette.settingsCharcoalSurface(theme, DynamicColorPalette.CHARCOAL_BASE, Color.BLACK);
+            }
             if (THEME_DIM.equals(theme)) return DIM_SURFACE;
             if (THEME_MATERIAL.equals(theme) && dynamicColors) {
                 return dynamicColor(context, "surface", Color.BLACK, true);
@@ -134,6 +131,9 @@ public final class Theme {
             String theme
     ) {
         if (isDark(context)) {
+            if (DynamicColorPalette.isCharcoalStyle(theme)) {
+                return DynamicColorPalette.settingsCharcoalSurface(theme, DynamicColorPalette.CHARCOAL_CARD, DARK_ELEVATED_SURFACE);
+            }
             if (THEME_DIM.equals(theme)) return DIM_SURFACE_CONTAINER_HIGH;
             if (THEME_MATERIAL.equals(theme) && dynamicColors) {
                 return dynamicColor(context, "surface_container_high", DARK_ELEVATED_SURFACE, true);
@@ -157,6 +157,9 @@ public final class Theme {
             String theme
     ) {
         if (isDark(context)) {
+            if (DynamicColorPalette.isCharcoalStyle(theme)) {
+                return DynamicColorPalette.settingsCharcoalSurface(theme, DynamicColorPalette.CHARCOAL_SECONDARY, DARK_SURFACE_VARIANT);
+            }
             if (THEME_DIM.equals(theme)) return DIM_SURFACE_VARIANT;
             if (THEME_MATERIAL.equals(theme) && dynamicColors) {
                 return dynamicColor(context, "surface_container", DARK_SURFACE_VARIANT, true);
@@ -311,9 +314,12 @@ public final class Theme {
     }
 
     public static boolean usesDynamicColors() {
+        return usesDynamicColors(themeStyle());
+    }
+
+    private static boolean usesDynamicColors(String style) {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                && !THEME_DIM.equals(themeStyle())
-                && !THEME_DEFAULT.equals(themeStyle());
+                && (THEME_MATERIAL.equals(style) || THEME_CONTRAST.equals(style));
     }
 
     private static int checkboxChecked(Context context, boolean dynamicColors) {

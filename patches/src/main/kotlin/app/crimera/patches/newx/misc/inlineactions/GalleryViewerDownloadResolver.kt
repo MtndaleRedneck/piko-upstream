@@ -5,7 +5,6 @@ import app.crimera.patches.common.destinationRegisterOrNull
 import app.crimera.patches.common.requireAtMostOne
 import app.crimera.patches.common.requireExactlyOne
 import app.morphe.patcher.patch.PatchException
-import app.morphe.patcher.patch.classDefByOrNull
 import app.morphe.patcher.util.getReference
 import app.morphe.patcher.util.p0Register
 import app.morphe.patcher.util.registersUsed
@@ -77,6 +76,7 @@ internal fun resolveGalleryViewerSaveSite(
     nativeDispatch: MethodReference,
     watermarkFlag: String,
     contextualPostDescriptor: String,
+    classFor: (String) -> ClassDef?,
 ): GalleryViewerSaveSite {
     val code = host.code()
     // SuspendLambda constructors whose receiver is proven to be the instance allocated for them.
@@ -84,7 +84,7 @@ internal fun resolveGalleryViewerSaveSite(
         if (code[index].opcode !in DIRECT_INVOKE_OPCODES) return@filter false
         val constructor = code[index].getReference<MethodReference>() ?: return@filter false
         constructor.name == CONSTRUCTOR_NAME &&
-            classDefByOrNull(constructor.definingClass)?.superclass == SUSPEND_LAMBDA_DESCRIPTOR &&
+            classFor(constructor.definingClass)?.superclass == SUSPEND_LAMBDA_DESCRIPTOR &&
             code.indices.any { allocation ->
                 code[allocation].opcode == Opcode.NEW_INSTANCE &&
                     code[allocation].getReference<TypeReference>()?.type == constructor.definingClass &&
@@ -101,9 +101,9 @@ internal fun resolveGalleryViewerSaveSite(
     val sites = launches.mapNotNull { launch ->
         val constructor = code[launch].getReference<MethodReference>()!!
         try {
-            val arms = launchArms(host, launch, constructor, classDefByOrNull(constructor.definingClass)!!)
+            val arms = launchArms(host, launch, constructor, classFor(constructor.definingClass)!!)
             val armSites = arms.mapNotNull { (method, arm) ->
-                saveSite(method, arm, watermarkedDispatch, nativeDispatch, watermarkFlag, contextualPostDescriptor)
+                saveSite(method, arm, watermarkedDispatch, nativeDispatch, watermarkFlag, contextualPostDescriptor, classFor)
             }
             if (armSites.isEmpty()) rejections += "$constructor at $launch: no save dispatch in ${arms.map { it.first }}"
             requireAtMostOne("NewX gallery viewer save arm of $constructor at $launch", armSites)
@@ -325,6 +325,7 @@ private fun saveSite(
     nativeDispatch: MethodReference,
     watermarkFlag: String,
     contextualPostDescriptor: String,
+    classFor: (String) -> ClassDef?,
 ): GalleryViewerSaveSite? {
     val code = method.code()
     fun callsTo(reference: MethodReference) =
@@ -343,7 +344,7 @@ private fun saveSite(
     val branch = downloadBranch(method, arm, watermarked, watermarkedDispatch, native, nativeDispatch)
     val (viewModelRegister, containerField, accessor) =
         postRead(method, arm, watermarked, branch.hookIndex, contextualPostDescriptor)
-    val accessorOwner = classDefByOrNull(accessor.definingClass)
+    val accessorOwner = classFor(accessor.definingClass)
         ?: throw PatchException("NewX gallery post accessor owner is missing: $accessor")
     return GalleryViewerSaveSite(
         method = method,
