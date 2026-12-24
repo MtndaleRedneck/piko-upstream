@@ -1,7 +1,7 @@
 {
-  "version": "3.13.0-dev.4-ui.62",
-  "created_at": "2026-12-24T06:26:34Z",
-  "description": "Following's scrollbar ignores the loading spinner and footer. It stays visible a little longer before fading, like old X.",
-  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.13.0-dev.4-ui.62/patches-3.13.0-dev.4-ui.62.mpp",
-  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.13.0-dev.4-ui.62"
+  "version": "3.13.0-dev.4-ui.63",
+  "created_at": "2026-12-24T19:59:01Z",
+  "description": "The Following scrollbar moves more smoothly, reaches the bottom of the visible screen, and jumps back when more posts load. It slides gently as the top bar hides and stays below the top bar when visible.",
+  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.13.0-dev.4-ui.63/patches-3.13.0-dev.4-ui.63.mpp",
+  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.13.0-dev.4-ui.63"
 }
