@@ -22,12 +22,15 @@ import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.patch
+import app.morphe.patcher.util.p0Register
 import app.morphe.patcher.util.getReference
 import app.morphe.patcher.util.registersUsed
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction21t
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction22s
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.ThreeRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction35c
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction3rc
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -148,42 +151,78 @@ val followingTimelineScrollIndicatorPatch = patch(
             // Clear just slot four's dirty bits so the child compares the new modifier itself.
             add(BuilderInstruction22s(Opcode.AND_INT_LIT16, flags, flags, 0x7000.inv()))
         }
-        // The old RecyclerView renews its native fade on an attempted drag even when its
-        // LayoutManager consumes zero. Match the actual blocked-forward state arm here,
-        // not a generic "is scrolling" flag or a list-count change inside the draw callback.
+        // Observe the exact LazyList arm before either sign gate can return zero. The
+        // synthetic callback is shared with other scrollables, so validate both gates
+        // and the signed float being passed to them before emitting the call.
         val scrollDelta = requireExactlyOne("NewX stock lazy-list scroll-delta callback", Fingerprint(
             definingClass = "Lai/x/grok/datastore/e;", name = "invoke", returnType = OBJECT,
             parameters = listOf(OBJECT),
         ).scopedMatchAll())
         val stockDelta = batch.draft(scrollDelta.classDef, scrollDelta.method)
         val scrollBody = stockDelta.instructions
-        val forward = requireExactlyOne("NewX lazy-list forward consumption gate", scrollBody.indices.filter { index ->
+        fun gate(name: String) = requireExactlyOne("NewX LazyList $name consumption gate", scrollBody.indices.filter { index ->
             val insn = scrollBody[index] as? Instruction35c
             insn?.opcode == Opcode.INVOKE_VIRTUAL && insn.registerCount == 1 &&
-                insn.getReference<MethodReference>()?.toString() == "$STATE->c()Z"
+                insn.getReference<MethodReference>()?.toString() == "$STATE->$name()Z"
         })
-        val forwardAccess = scrollBody[forward] as Instruction35c
-        val allowed = scrollBody.getOrNull(forward + 1) as? OneRegisterInstruction
-            ?: throw PatchException("NewX forward consumption result moved")
-        val noConsumption = scrollBody.getOrNull(forward + 2) as? BuilderInstruction21t
-            ?: throw PatchException("NewX forward consumption branch moved")
-        val signedGuard = scrollBody.getOrNull(forward - 1) as? BuilderInstruction21t
-            ?: throw PatchException("NewX forward scroll sign guard moved")
-        val zeroReturn = noConsumption.target.location.index
-        if (allowed.opcode != Opcode.MOVE_RESULT || noConsumption.opcode != Opcode.IF_EQZ ||
-            allowed.registerA != noConsumption.registerA || forwardAccess.registerC == allowed.registerA ||
-            signedGuard.opcode != Opcode.IF_GEZ || signedGuard.target.location.index != forward + 3 ||
-            scrollBody.getOrNull(forward - 2)?.opcode != Opcode.CMPG_FLOAT ||
+        val forward = gate("c")
+        val backward = gate("d")
+        val receiver = (scrollBody[forward] as Instruction35c).registerC
+        val forwardCmp = scrollBody.getOrNull(forward - 2) as? ThreeRegisterInstruction
+        val backwardCmp = scrollBody.getOrNull(backward - 2) as? ThreeRegisterInstruction
+        val forwardGuard = scrollBody.getOrNull(forward - 1) as? BuilderInstruction21t
+        val backwardGuard = scrollBody.getOrNull(backward - 1) as? BuilderInstruction21t
+        val forwardResult = scrollBody.getOrNull(forward + 1) as? OneRegisterInstruction
+        val backwardResult = scrollBody.getOrNull(backward + 1) as? OneRegisterInstruction
+        val blockedForward = scrollBody.getOrNull(forward + 2) as? BuilderInstruction21t
+        val blockedBackward = scrollBody.getOrNull(backward + 2) as? BuilderInstruction21t
+        val signChange = scrollBody.getOrNull(forward - 3) as? TwoRegisterInstruction
+        val conversionResult = scrollBody.getOrNull(forward - 4) as? OneRegisterInstruction
+        val zeroReturn = blockedForward?.target?.location?.index ?: -1
+        if (backward != forward + 5 || (scrollBody[backward] as Instruction35c).registerC != receiver ||
+            forwardCmp?.opcode != Opcode.CMPG_FLOAT || backwardCmp?.opcode != Opcode.CMPL_FLOAT ||
+            forwardCmp.registerB != backwardCmp.registerB || forwardCmp.registerC != backwardCmp.registerC ||
+            forwardGuard?.opcode != Opcode.IF_GEZ || backwardGuard?.opcode != Opcode.IF_LEZ ||
+            forwardGuard.registerA != forwardCmp.registerA || backwardGuard.registerA != backwardCmp.registerA ||
+            forwardGuard.target.location.index != forward + 3 || backwardGuard.target.location.index != backward + 3 ||
+            forwardResult?.opcode != Opcode.MOVE_RESULT || backwardResult?.opcode != Opcode.MOVE_RESULT ||
+            blockedForward?.opcode != Opcode.IF_EQZ || blockedBackward?.opcode != Opcode.IF_EQZ ||
+            blockedForward.registerA != forwardResult.registerA || blockedBackward.registerA != backwardResult.registerA ||
+            blockedBackward.target.location.index != zeroReturn ||
             scrollBody.getOrNull(zeroReturn)?.opcode != Opcode.NEG_FLOAT ||
             scrollBody.getOrNull(zeroReturn + 1)?.getReference<MethodReference>()?.toString() !=
                 "Ljava/lang/Float;->valueOf(F)Ljava/lang/Float;" ||
-            scrollBody.getOrNull(zeroReturn + 3)?.opcode != Opcode.RETURN_OBJECT) {
-            throw PatchException("NewX exact zero-consumption forward arm changed")
+            scrollBody.getOrNull(zeroReturn + 3)?.opcode != Opcode.RETURN_OBJECT ||
+            signChange?.opcode != Opcode.NEG_FLOAT || signChange.registerA != forwardCmp.registerB ||
+            conversionResult?.opcode != Opcode.MOVE_RESULT || signChange.registerB != conversionResult.registerA ||
+            receiver == signChange.registerA ||
+            scrollBody.getOrNull(forward - 5)?.getReference<MethodReference>()?.toString() != "Ljava/lang/Float;->floatValue()F") {
+            throw PatchException("NewX exact LazyList signed scroll-attempt contract changed")
         }
-        stockDelta.insertHook(index = forward + 2, relocateBranchTargets = false) {
-            ifNez(allowed.registerA, Target.Original)
+        // Leave policy unset: the typed helper must fail if either new insertion point
+        // ever becomes a branch target or protected label. Existing labels elsewhere
+        // continue to point at their original instructions as dexlib recomputes offsets.
+        stockDelta.insertHook(index = forward - 2) {
             invokeStatic(methodReference("Lapp/morphe/extension/newx/timeline/FollowingTimelineThumb;" +
-                "->onBlockedForwardScroll(Ljava/lang/Object;)V"), forwardAccess.registerC)
+                "->onScrollAttempt(${OBJECT}F)V"), receiver, signChange.registerA)
+        }
+
+        val jumpMatch = requireExactlyOne("NewX LazyList requestScrollToItem", Fingerprint(
+            definingClass = STATE, name = "j", returnType = "V", parameters = listOf("I", "I"),
+        ).scopedMatchAll())
+        val jump = batch.draft(jumpMatch.classDef, jumpMatch.method)
+        val jumpBody = jump.instructions
+        val tail = jumpBody.getOrNull(jumpBody.size - 2) as? Instruction35c
+        if (tail?.opcode != Opcode.INVOKE_VIRTUAL || tail.registerCount != 4 ||
+            tail.registerC != jump.p0Register || tail.registerD != jump.parameterRegister(0) ||
+            tail.registerE != jump.parameterRegister(1) ||
+            tail.getReference<MethodReference>()?.toString() != "$STATE->l(IIZ)V" ||
+            jumpBody.lastOrNull()?.opcode != Opcode.RETURN_VOID) {
+            throw PatchException("NewX exact LazyList position request changed")
+        }
+        jump.insertHook(index = jumpBody.size - 1) {
+            invokeStatic(methodReference("Lapp/morphe/extension/newx/timeline/FollowingTimelineThumb;" +
+                "->onProgrammaticScroll($OBJECT)V"), tail.registerC)
         }
 
         val headerMatch = requireExactlyOne("NewX Home X header placement owner", Fingerprint(

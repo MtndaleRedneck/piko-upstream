@@ -28,7 +28,7 @@ public final class TimelineThumbGeometry {
         }
     }
 
-    /** Stock 11.20.0 LinearLayoutManager / ScrollbarHelper, in non-reversed smooth mode. */
+    /** Legacy LinearLayoutManager / ScrollbarHelper, in non-reversed smooth mode. */
     static Metrics recyclerMetrics(int items, int firstRow, int lastRow, long firstStart,
                                   long lastEnd, int viewportStart, int viewportEnd) {
         if (items <= 0 || firstRow < 0 || lastRow < firstRow || lastRow >= items
