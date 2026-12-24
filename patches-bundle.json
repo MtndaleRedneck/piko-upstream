@@ -1,7 +1,7 @@
 {
-  "version": "3.13.0-dev.4-ui.60",
-  "created_at": "2026-12-23T22:56:14Z",
-  "description": "Fixed more stock blue accents so they follow Material You when enabled.",
-  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.13.0-dev.4-ui.60/patches-3.13.0-dev.4-ui.60.mpp",
-  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.13.0-dev.4-ui.60"
+  "version": "3.13.0-dev.4-ui.62",
+  "created_at": "2026-12-24T06:26:34Z",
+  "description": "Following's scrollbar ignores the loading spinner and footer. It stays visible a little longer before fading, like old X.",
+  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.13.0-dev.4-ui.62/patches-3.13.0-dev.4-ui.62.mpp",
+  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.13.0-dev.4-ui.62"
 }
