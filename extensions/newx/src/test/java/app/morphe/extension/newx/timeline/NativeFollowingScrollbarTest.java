@@ -366,6 +366,7 @@ public final class NativeFollowingScrollbarTest {
         public FixtureMeasure h() { return measure; }
     }
     public static final class FixtureMeasure {
+        public androidx.compose.foundation.lazy.y a;
         public java.util.List<androidx.compose.foundation.lazy.y> n = java.util.List.of(
                 new androidx.compose.foundation.lazy.y(1, 0), new androidx.compose.foundation.lazy.y(2, 100));
         public int o = 0, p = 200, q = 20, t = 0;
@@ -402,6 +403,185 @@ public final class NativeFollowingScrollbarTest {
             bar.onHostWindowBecameVisible();
             assertTrue(fadeStart(bar) > ordinaryFade + 100);
         });
+    }
+
+    @Test public void appliesLegacyInitialAndOrdinaryNativeFadeTiming() {
+        withOverlay((host, bar) -> {
+            assertEquals(400, bar.getScrollBarDefaultDelayBeforeFade());
+            assertEquals(250, bar.getScrollBarFadeDuration());
+            long entered = android.view.animation.AnimationUtils.currentAnimationTimeMillis();
+            bar.onHostWindowBecameVisible();
+            assertEquals(1600, fadeStart(bar) - entered);
+            ShadowSystemClock.advanceBy(Duration.ofMillis(100));
+            long scrolled = android.view.animation.AnimationUtils.currentAnimationTimeMillis();
+            bar.show(host, RAIL, METRICS, true);
+            assertEquals(400, fadeStart(bar) - scrolled);
+        });
+    }
+
+    @Test public void followingDrawIgnoresVisibleTailSpinnerAndFooterWithoutIgnoringAppend() {
+        withFollowingDraw((state, draw, canvas) -> {
+            var rows = state.measure;
+            rows.p = 500;
+            var posts = java.util.List.of(new androidx.compose.foundation.lazy.y(15, -25),
+                    new androidx.compose.foundation.lazy.y(16, 75), new androidx.compose.foundation.lazy.y(17, 175),
+                    new androidx.compose.foundation.lazy.y(18, 275), new androidx.compose.foundation.lazy.y(19, 375));
+            bindMeasure(rows, new Object(), 20, posts);
+            draw.invoke(canvas);
+            ReflectionHelpers.callInstanceMethod(draw, "applyViewUpdate");
+            NativeFollowingScrollbar bar = ReflectionHelpers.getField(draw, "scrollbar");
+            assertNotNull(bar);
+            assertEquals(2000, bar.computeVerticalScrollRange());
+            assertEquals(500, bar.computeVerticalScrollExtent());
+            assertEquals(1525, bar.computeVerticalScrollOffset());
+            long deadline = fadeStart(bar);
+
+            Object decorated = new Object();
+            FollowingScrollbarRows.excludeLastAddedRow(decorated, 21);
+            FollowingScrollbarRows.excludeLastAddedRow(decorated, 22);
+            var shown = new java.util.ArrayList<>(posts);
+            shown.add(new androidx.compose.foundation.lazy.y(20, 475, 10));
+            shown.add(new androidx.compose.foundation.lazy.y(21, 485, 20));
+            bindMeasure(rows, decorated, 22, shown);
+            ShadowSystemClock.advanceBy(Duration.ofMillis(100));
+            draw.invoke(canvas);
+            ReflectionHelpers.callInstanceMethod(draw, "applyViewUpdate");
+            assertEquals(2000, bar.computeVerticalScrollRange());
+            assertEquals(500, bar.computeVerticalScrollExtent());
+            assertEquals(1525, bar.computeVerticalScrollOffset());
+            assertEquals(deadline, fadeStart(bar));
+
+            Object appended = new Object();
+            FollowingScrollbarRows.excludeLastAddedRow(appended, 41);
+            bindMeasure(rows, appended, 41, posts);
+            draw.invoke(canvas);
+            ReflectionHelpers.callInstanceMethod(draw, "applyViewUpdate");
+            assertEquals(4000, bar.computeVerticalScrollRange());
+            assertEquals(500, bar.computeVerticalScrollExtent());
+            assertEquals(1525, bar.computeVerticalScrollOffset());
+            assertEquals(deadline, fadeStart(bar));
+            assertEquals(3, canvas.draws);
+        });
+    }
+
+    @Test public void followingDrawRemovesTopSpinnerRankAndItsSpanBehindRetainedHeader() {
+        withFollowingDraw((state, draw, canvas) -> {
+            var rows = state.measure;
+            rows.p = 240;
+            Object decorated = new Object();
+            FollowingScrollbarRows.excludeLastAddedRow(decorated, 2);
+            var shown = java.util.List.of(new androidx.compose.foundation.lazy.y(0, 0, 100),
+                    new androidx.compose.foundation.lazy.y(1, 100, 40), new androidx.compose.foundation.lazy.y(2, 140, 100));
+            bindMeasure(rows, decorated, 21, shown);
+            draw.invoke(canvas);
+            ReflectionHelpers.callInstanceMethod(draw, "applyViewUpdate");
+            NativeFollowingScrollbar bar = ReflectionHelpers.getField(draw, "scrollbar");
+            assertNotNull(bar);
+            assertEquals(2000, bar.computeVerticalScrollRange());
+            assertEquals(200, bar.computeVerticalScrollExtent());
+            assertEquals(0, bar.computeVerticalScrollOffset());
+
+            // A different scope with the same raw count and offsets must not borrow exclusions.
+            bindMeasure(rows, new Object(), 21, java.util.List.of(new androidx.compose.foundation.lazy.y(0, 0, 100),
+                    new androidx.compose.foundation.lazy.y(1, 100, 40), new androidx.compose.foundation.lazy.y(2, 140, 100)));
+            draw.invoke(canvas);
+            ReflectionHelpers.callInstanceMethod(draw, "applyViewUpdate");
+            assertEquals(1680, bar.computeVerticalScrollRange());
+            assertEquals(240, bar.computeVerticalScrollExtent());
+        });
+    }
+
+    @Test public void followingDrawKeepsContentOffsetWhenHeaderLeavesIntoSpinner() {
+        withFollowingDraw((state, draw, canvas) -> {
+            state.measure.p = 300;
+            Object scope = new Object();
+            FollowingScrollbarRows.excludeLastAddedRow(scope, 2);
+            // Physical scroll moves forward. The last header pixel advances once, then
+            // the estimated content offset stays put while the spinner crosses the top.
+            assertSpinnerFrame(state, draw, canvas, scope, 21, -99, 200, 99);
+            assertSpinnerFrame(state, draw, canvas, scope, 21, -100, 200, 100);
+            assertSpinnerFrame(state, draw, canvas, scope, 21, -150, 250, 100);
+            assertSpinnerFrame(state, draw, canvas, scope, 21, -199, 299, 100);
+            assertSpinnerFrame(state, draw, canvas, scope, 21, -200, 300, 100);
+            assertSpinnerFrame(state, draw, canvas, scope, 21, -201, 300, 101);
+        });
+    }
+
+    @Test public void followingDrawKeepsOffsetAtZeroWhileHeaderlessSpinnerCrossesTop() {
+        withFollowingDraw((state, draw, canvas) -> {
+            state.measure.p = 300;
+            Object scope = new Object();
+            FollowingScrollbarRows.excludeLastAddedRow(scope, 1);
+            assertSpinnerFrame(state, draw, canvas, scope, 21, 0, 200, 0);
+            assertSpinnerFrame(state, draw, canvas, scope, 21, -50, 250, 0);
+            assertSpinnerFrame(state, draw, canvas, scope, 21, -99, 299, 0);
+            assertSpinnerFrame(state, draw, canvas, scope, 21, -100, 300, 0);
+            assertSpinnerFrame(state, draw, canvas, scope, 21, -101, 300, 1);
+        });
+    }
+
+    private static void assertSpinnerFrame(FixtureState state, FollowingTimelineThumb draw,
+            androidx.compose.ui.node.k0 canvas, Object scope, int total, int base,
+            int extent, int offset) {
+        var shown = new java.util.ArrayList<androidx.compose.foundation.lazy.y>();
+        for (int row = 0; row < total; row++) {
+            int y = base + 100 * row;
+            if (y >= state.measure.p) break;
+            if (y + 100 > 0) shown.add(new androidx.compose.foundation.lazy.y(row, y, 100));
+        }
+        bindMeasure(state.measure, scope, total, shown);
+        draw.invoke(canvas);
+        ReflectionHelpers.callInstanceMethod(draw, "applyViewUpdate");
+        NativeFollowingScrollbar bar = ReflectionHelpers.getField(draw, "scrollbar");
+        assertNotNull(bar);
+        assertEquals("range at stock offset " + -base, 2000, bar.computeVerticalScrollRange());
+        assertEquals("offset at stock offset " + -base, offset, bar.computeVerticalScrollOffset());
+        assertEquals("extent at stock offset " + -base, extent, bar.computeVerticalScrollExtent());
+    }
+
+    private static void bindMeasure(FixtureMeasure measure, Object scope, int total,
+                                    java.util.List<androidx.compose.foundation.lazy.y> visible) {
+        // Model stock's fresh measured item instances even when composition reuses keys.
+        var entries = new java.util.ArrayList<androidx.compose.foundation.lazy.y>();
+        for (var row : visible) {
+            var fresh = new androidx.compose.foundation.lazy.y(row.getIndex(), row.p, row.a());
+            FollowingScrollbarRows.measured(scope, fresh, total);
+            entries.add(fresh);
+        }
+        measure.q = total;
+        measure.n = entries;
+        measure.a = entries.get(0);
+    }
+
+    private interface DrawExercise {
+        void run(FixtureState state, FollowingTimelineThumb draw, androidx.compose.ui.node.k0 canvas);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void withFollowingDraw(DrawExercise exercise) {
+        try (var ctl = Robolectric.buildActivity(Activity.class).setup()) {
+            Activity activity = ctl.get();
+            FrameLayout local = new FrameLayout(activity);
+            activity.setContentView(local);
+            var root = (android.view.ViewGroup) local.getRootView();
+            root.layout(0, 0, 300, 800);
+            var attach = ReflectionHelpers.getField(local, "mAttachInfo");
+            ReflectionHelpers.setField(attach, "mWindowVisibility", View.VISIBLE);
+            int[] origin = new int[2];
+            root.getLocationInWindow(origin);
+            var composer = new FixtureComposer(local);
+            var state = new FixtureState();
+            var draw = (FollowingTimelineThumb) FollowingTimelineThumb.forTimeline(state, Feed.FOLLOWING, composer);
+            assertNotNull(draw);
+            composer.observer.f();
+            try {
+                var placement = (kotlin.jvm.functions.Function1<Object, Object>) FollowingTimelineThumb.placement(draw);
+                placement.invoke(new androidx.compose.ui.layout.h0(origin[1] + 100, origin[1] + 600));
+                exercise.run(state, draw, new androidx.compose.ui.node.k0());
+            } finally {
+                composer.observer.g();
+            }
+        }
     }
 
     @Test @Config(sdk = 29) public void ordinaryViewReceivesLegacyWindowTransitionsUntilStopped() {

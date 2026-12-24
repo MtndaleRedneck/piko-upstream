@@ -33,6 +33,10 @@ final class NativeFollowingScrollbar extends View {
         setVerticalScrollbarThumbDrawable(thumb);
         setScrollBarSize(thickness);
         setScrollbarFadingEnabled(true);
+        // Legacy Material View timing. Android still owns the 4x initial hold,
+        // the 750 ms minimum when waking from OFF, and the subsequent fade.
+        setScrollBarDefaultDelayBeforeFade(400);
+        setScrollBarFadeDuration(250);
         setScrollBarStyle(SCROLLBARS_INSIDE_OVERLAY);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         setFocusable(false);

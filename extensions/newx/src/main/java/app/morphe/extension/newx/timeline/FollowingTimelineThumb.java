@@ -545,6 +545,10 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
         return true;
     }
 
+    private static long excludedPrefix(long coordinate, long start, int span) {
+        return Math.max(0, Math.min(span, coordinate - start));
+    }
+
     private void readMetrics() throws ReflectiveOperationException {
         View local = localView.get();
         Object coordinates = coords;
@@ -583,23 +587,50 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
 
         List<?> rows = (List<?>) a.visibleItems.get(measure);
         int total = a.total.getInt(measure);
+        var exclusions = FollowingScrollbarRows.forMeasure(a.firstMeasured.get(measure), total);
+        int contentTotal = exclusions == null ? total : exclusions.contentCount();
         int first = Integer.MAX_VALUE, last = -1;
+        int lastStock = -1;
         long from = 0, to = 0;
         for (Object item : rows) {
             if (!a.itemType.isInstance(item)) continue;
             int row = (Integer) a.index.invoke(item), offset = a.itemOffset.getInt(item), size = (Integer) a.extent.invoke(item);
             long rowBottom = (long) offset + size;
             if (row < 0 || row >= total || size <= 0 || rowBottom <= effectiveStart || offset >= effectiveEnd) continue;
-            if (row < first) { first = row; from = offset; }
-            if (row > last) { last = row; to = rowBottom; }
+            int contentRow = exclusions == null ? row : exclusions.contentIndex(row);
+            if (contentRow < 0) continue;
+            if (contentRow < first) { first = contentRow; from = offset; }
+            if (contentRow > last) { last = contentRow; lastStock = row; to = rowBottom; }
         }
-        TimelineThumbGeometry.Metrics metrics = TimelineThumbGeometry.recyclerMetrics(total, first, last,
-                from, to, effectiveStart, effectiveEnd);
+        // Project retained endpoints and viewport into the same content coordinate.
+        // A leading spinner still occupies physical space after the header drops out.
+        // Tail decorations have no retained row after them and don't shorten the viewport.
+        long removedFrom = 0, removedTo = 0, removedStart = 0, removedEnd = 0;
+        if (exclusions != null && lastStock >= 0) {
+            for (int slot = 0; slot < exclusions.size(); slot++) {
+                int ignored = exclusions.discarded(slot);
+                if (ignored >= lastStock) break;
+                for (Object item : rows) {
+                    if (!a.itemType.isInstance(item) || (Integer) a.index.invoke(item) != ignored) continue;
+                    long startOfRow = a.itemOffset.getInt(item);
+                    int span = Math.max(0, (Integer) a.extentWithSpacing.invoke(item));
+                    removedFrom += excludedPrefix(from, startOfRow, span);
+                    removedTo += excludedPrefix(to, startOfRow, span);
+                    removedStart += excludedPrefix(effectiveStart, startOfRow, span);
+                    removedEnd += excludedPrefix(effectiveEnd, startOfRow, span);
+                    break;
+                }
+            }
+        }
+        // Keep the viewport start as the origin after projection.
+        TimelineThumbGeometry.Metrics metrics = TimelineThumbGeometry.recyclerMetrics(contentTotal, first, last,
+                from - removedFrom + removedStart, to - removedTo + removedStart,
+                effectiveStart, effectiveEnd - (int) (removedEnd - removedStart));
         if (last < 0) PatchPathDiagnostics.hit(24);
         else if (metrics == null) PatchPathDiagnostics.hit(25);
         else {
             PatchPathDiagnostics.sample(26, metrics.range, metrics.extent, metrics.offset);
-            PatchPathDiagnostics.sample(74, total, metrics.extent, metrics.offset);
+            PatchPathDiagnostics.sample(74, contentTotal, metrics.extent, metrics.offset);
         }
         int oldLeft = visible.left, oldTop = visible.top, oldRight = visible.right, oldBottom = visible.bottom;
         listBounds.set(measuredListBounds);
@@ -742,8 +773,8 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
 
     private static final class Access {
         final Class<?> observer, itemType;
-        final Method start, end, get, update, consume, drawContent, measure, index, extent, isAttached, inWindow;
-        final Field visibleItems, viewportStart, viewportEnd, total, reversed, orientation, itemOffset, afterPadding, left, top, right, bottom;
+        final Method start, end, get, update, consume, drawContent, measure, index, extent, extentWithSpacing, isAttached, inWindow;
+        final Field firstMeasured, visibleItems, viewportStart, viewportEnd, total, reversed, orientation, itemOffset, afterPadding, left, top, right, bottom;
         final Object viewLocal;
 
         Access(Class<?> composer, Class<?> state) throws ReflectiveOperationException {
@@ -768,6 +799,7 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
             bottom = inWindow.getReturnType().getField("d");
             measure = state.getMethod("h");
             Class<?> metrics = measure.getReturnType();
+            firstMeasured = metrics.getField("a");
             visibleItems = metrics.getField("n");
             viewportStart = metrics.getField("o");
             viewportEnd = metrics.getField("p");
@@ -779,6 +811,7 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
             index = itemType.getMethod("getIndex");
             itemOffset = itemType.getField("p");
             extent = itemType.getMethod("a");
+            extentWithSpacing = itemType.getMethod("m");
         }
     }
 }

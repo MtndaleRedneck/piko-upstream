@@ -2,6 +2,7 @@ package app.crimera.patches.newx.timeline
 
 import app.crimera.bytecode.RegisterLimit
 import app.crimera.bytecode.Target
+import app.crimera.bytecode.fieldReference
 import app.crimera.bytecode.insertHook
 import app.crimera.bytecode.methodReference
 import app.crimera.patches.common.requireExactlyOne
@@ -33,11 +34,19 @@ import com.android.tools.smali.dexlib2.iface.instruction.ThreeRegisterInstructio
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction35c
 import com.android.tools.smali.dexlib2.iface.instruction.formats.Instruction3rc
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.StringReference
 
 private const val RENDERER = "Lcom/x/urt/ui/x1;"
 private const val KIND = "Lcom/x/models/timelines/u;"
 private const val STATE = "Landroidx/compose/foundation/lazy/o0;"
+private const val SCOPE_INTERFACE = "Landroidx/compose/foundation/lazy/d0;"
+private const val SCOPE = "Landroidx/compose/foundation/lazy/p;"
+private const val PROVIDER = "Landroidx/compose/foundation/lazy/r;"
+private const val MEASURER = "Landroidx/compose/foundation/lazy/u;"
+private const val MEASURED_ROW = "Landroidx/compose/foundation/lazy/y;"
+private const val ROWS = "Lapp/morphe/extension/newx/timeline/FollowingScrollbarRows;"
 private const val MODIFIER = "Landroidx/compose/ui/Modifier;"
 private const val DRAW_BLOCK = "Lkotlin/jvm/functions/Function1;"
 private const val OBJECT = "Ljava/lang/Object;"
@@ -287,6 +296,86 @@ val followingTimelineScrollIndicatorPatch = patch(
                     track.callback, track.composer)
                 moveResult(track.callback, DRAW_BLOCK)
             }
+        }
+
+        // Witness exactly the synthetic outer rows stock really emits, including the
+        // arm where stock assigns a null content type. Never alter keys, types, list
+        // contents, paging predicates or the consumed draw/scroll paths.
+        val items = requireExactlyOne("NewX timeline item builder", Fingerprint(
+            definingClass = "Lcom/x/urt/ui/s1;", name = "invoke", returnType = OBJECT,
+            parameters = listOf(OBJECT),
+        ).scopedMatchAll())
+        val builder = batch.draft(items.classDef, items.method)
+        val builderBody = builder.instructions
+        val pagingMarker = "Lcom/x/urt/ui/m1;->PagingIndicator:Lcom/x/urt/ui/m1;"
+        val pagingAdd = "$SCOPE_INTERFACE->c(${SCOPE_INTERFACE}Ljava/lang/String;${OBJECT}Lkotlin/jvm/functions/Function3;I)V"
+        val footerAdd = "$SCOPE_INTERFACE->a($OBJECT${OBJECT}Lkotlin/jvm/functions/Function3;)V"
+        val paging = builderBody.indices.filter { i ->
+            builderBody[i].opcode == Opcode.INVOKE_STATIC &&
+                builderBody[i].getReference<MethodReference>()?.toString() == pagingAdd &&
+                (maxOf(0, i - 17) until i).any { j ->
+                    builderBody[j].getReference<FieldReference>()?.toString() == pagingMarker
+                }
+        }
+        val footer = requireExactlyOne("NewX outer timeline footer append", builderBody.indices.filter { i ->
+            val call = builderBody[i] as? Instruction35c
+            val key = builderBody.getOrNull(i - 1) as? OneRegisterInstruction
+            call?.opcode == Opcode.INVOKE_INTERFACE && key?.opcode == Opcode.CONST_STRING &&
+                call.registerD == key.registerA && call.getReference<MethodReference>()?.toString() == footerAdd &&
+                builderBody[i - 1].getReference<StringReference>()?.string == "timeline_footer_key"
+        })
+        if (paging.size != 2 || paging[1] >= footer) {
+            throw PatchException("NewX top and bottom paging-row append contracts changed")
+        }
+        val scopeCast = builderBody.getOrNull(2) as? OneRegisterInstruction
+        if (scopeCast?.opcode != Opcode.CHECK_CAST || scopeCast.registerA != 1 ||
+            !builder.provesParameterValue(2, 1, builder.parameterRegister(0))) {
+            throw PatchException("NewX timeline item builder scope contract changed")
+        }
+        for (site in (paging + footer).sortedDescending()) {
+            val call = builderBody[site] as? Instruction35c
+                ?: throw PatchException("NewX decoration append instruction changed")
+            if (call.registerC != 1) throw PatchException("NewX decoration append scope changed")
+            builder.insertHook(site + 1, excludedRegisters = listOf(1), relocateBranchTargets = false) {
+                // A branch that skipped the stock append must also skip this observation.
+                val temp = scratchRegister(RegisterLimit.FOUR_BIT)
+                instanceOf(temp, 1, SCOPE)
+                ifEqz(temp, Target.Original)
+                move(temp, 1, OBJECT)
+                checkCast(temp, SCOPE)
+                iget(temp, temp, fieldReference("$SCOPE->c:Landroidx/appcompat/widget/y;"))
+                iget(temp, temp, fieldReference("Landroidx/appcompat/widget/y;->a:I"))
+                invokeStatic(methodReference("$ROWS->excludeLastAddedRow(${OBJECT}I)V"), 1, temp)
+            }
+        }
+
+        // Carry the exclusions through the same provider that created each measured
+        // row. A composition for another page/list must not reclassify older offsets.
+        val measureMatch = requireExactlyOne("NewX lazy measured row", Fingerprint(
+            definingClass = MEASURER, name = "L", returnType = MEASURED_ROW,
+            parameters = listOf("I", "J"),
+        ).scopedMatchAll())
+        val measured = batch.draft(measureMatch.classDef, measureMatch.method)
+        val measuredBody = measured.instructions
+        val returned = measuredBody.lastOrNull() as? OneRegisterInstruction
+        val constructor = measuredBody.getOrNull(measuredBody.size - 2) as? Instruction3rc
+        if (returned?.opcode != Opcode.RETURN_OBJECT || constructor?.opcode != Opcode.INVOKE_DIRECT_RANGE ||
+            constructor.startRegister != returned.registerA ||
+            constructor.getReference<MethodReference>()?.let { it.definingClass == MEASURED_ROW && it.name == "<init>" } != true ||
+            measuredBody.count { it.opcode == Opcode.RETURN_OBJECT } != 1 ||
+            !listOf("$MEASURER->c:$PROVIDER", "$PROVIDER->b:$SCOPE", "$MEASURER->h:I").all { descriptor ->
+                measuredBody.any { it.getReference<FieldReference>()?.toString() == descriptor }
+            }) throw PatchException("NewX measured-row provider/return contract changed")
+        val resultReg = returned.registerA
+        val measureThis = measured.p0Register
+        measured.insertHook(measuredBody.size - 1, excludedRegisters = listOf(resultReg, measureThis)) {
+            val provider = scratchRegister(RegisterLimit.FOUR_BIT)
+            val total = scratchRegister(RegisterLimit.FOUR_BIT)
+            move(provider, measureThis, MEASURER)
+            iget(total, provider, fieldReference("$MEASURER->h:I"))
+            iget(provider, provider, fieldReference("$MEASURER->c:$PROVIDER"))
+            iget(provider, provider, fieldReference("$PROVIDER->b:$SCOPE"))
+            invokeStatic(methodReference("$ROWS->measured($OBJECT${OBJECT}I)V"), provider, resultReg, total)
         }
 
         method.insertHook(index = 0, relocateBranchTargets = false) {
