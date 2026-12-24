@@ -5,6 +5,7 @@ import android.graphics.Rect;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -19,6 +20,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.List;
+import java.util.Objects;
 import java.util.WeakHashMap;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -46,7 +48,12 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
     // Chrome may fully cover a still-valid list; retain its committed geometry and metrics.
     private final Rect listBounds = new Rect();
     private final Rect measuredListBounds = new Rect();
-    private int fallbackChromeBottom, measuredFallbackBottom, snapshotAfterPadding;
+    private int railBottom, measuredRailBottom;
+    private final FollowingThumbPaging paging = new FollowingThumbPaging();
+    private int anchorFirst = -1, anchorLast = -1;
+    private Object anchorFirstKey, anchorLastKey;
+    private WeakReference<ViewGroup> pagingHost;
+    private final FollowingThumbHeader headerGuard = new FollowingThumbHeader();
     private final Rect windowFrame = new Rect();
     private final int[] windowOffset = new int[2], screenOffset = new int[2];
     private Object coords;
@@ -54,6 +61,23 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
     private Object snapshotCoords;
     private ViewGroup snapshotHost;
     private NativeFollowingScrollbar scrollbar;
+    private BottomHold bottomHold = new FollowingThumbBottomHold();
+    private NativeFollowingScrollbar.BottomWitness attemptedBottom;
+    private long lastNativeInteraction = Long.MIN_VALUE / 2;
+    private boolean rootUncovered, rootClipRefresh, rasterTraversalOpen;
+    private record ClipWake(ViewGroup host, Object coordinates) {}
+    private ClipWake clipWake;
+    private Rect observedRootClip;
+    private long rasterTraversal;
+    private final Runnable closeRasterTraversal = () -> rasterTraversalOpen = false;
+
+    interface BottomHold {
+        boolean start(NativeFollowingScrollbar source, View root, NativeFollowingScrollbar.BottomWitness witness,
+                      java.util.function.BooleanSupplier eligible, Runnable accepted);
+        void noteDraw(NativeFollowingScrollbar source, NativeFollowingScrollbar.BottomWitness witness, long traversal);
+        void cancel();
+    }
+
     private ViewGroup overlayOwner;
     private TwitterTheme mode;
     private boolean alive, enqueued, pendingWake, failed;
@@ -61,10 +85,53 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
     private final Runnable updateOnMain = this::applyViewUpdate;
     private int lastWindowVisibility = View.GONE;
     private final Consumer<ViewGroup> lateChromePlacement = this::applyChromePlacement;
-    private final ViewTreeObserver.OnPreDrawListener chromePreDraw = () -> {
-        applyChromePlacement(overlayOwner);
+    private final ViewTreeObserver.OnPreDrawListener chromePreDraw = this::beforeRootDraw;
+
+    private boolean beforeRootDraw() {
+        ViewGroup host = overlayOwner;
+        if (host == null || scrollbar == null) return true;
+        Rect clip = host.getClipBounds();
+        if (rootClipRefresh || !java.util.Objects.equals(observedRootClip, clip)) {
+            ClipWake input = pendingClipWake(host);
+            rootClipRefresh = false;
+            observedRootClip = clip;
+            // A property-only root clip change can invalidate viewport geometry
+            // without causing a new Compose draw. Discard the old generation's
+            // paint evidence and place using a fresh registered list measurement.
+            invalidateSnapshot();
+            try {
+                readMetrics();
+                if (input != null && input.host() == snapshotHost && input.coordinates() == snapshotCoords
+                        && visible.bottom > visible.top && attachedSnapshot(localView.get(), host)
+                        && visibleInHost(localView.get(), host) && SettingsRegistry.getBooleanOrDefault(ENABLED)) {
+                    // Preserve the actual queued stock input for the same owner.
+                    // The property change itself never awakens the scrollbar.
+                    pendingWake = true;
+                    queueViewUpdate();
+                }
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+                invalidateSnapshot();
+            }
+        }
+        applyChromePlacement(host);
+        NativeFollowingScrollbar source = scrollbar;
+        boolean uncovered = source != null && rootAllowsBottom(host, source);
+        if (!uncovered && rootUncovered) bottomHold.cancel();
+        if (uncovered && !rootUncovered) {
+            // The overlay may have reused its cache while masked. Request a
+            // fresh raster on this traversal without awakening platform fade.
+            attemptedBottom = null;
+            source.invalidate();
+        }
+        rootUncovered = uncovered;
+        rasterTraversalOpen = uncovered;
+        if (uncovered) {
+            rasterTraversal++;
+            MAIN.removeCallbacks(closeRasterTraversal);
+            MAIN.postAtFrontOfQueue(closeRasterTraversal);
+        }
         return true;
-    };
+    }
     private Runnable stopWindowVisibility;
     private final View.OnAttachStateChangeListener hostAttachment = new View.OnAttachStateChangeListener() {
         @Override public void onViewAttachedToWindow(View view) {}
@@ -170,7 +237,6 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
 
     private static final class BottomChrome {
         WeakReference<BottomBinding> regular, glass;
-        boolean witnessedPlacement;
         final ChromePlacementObservers observers = new ChromePlacementObservers();
     }
 
@@ -207,12 +273,11 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
                 View root = local.getRootView();
                 coordinates = placed;
                 BottomChrome chrome = BOTTOM_CHROME.computeIfAbsent(root, ignored -> new BottomChrome());
-                chrome.witnessedPlacement = true;
                 WeakReference<BottomBinding> previous = glass ? chrome.glass : chrome.regular;
                 if (previous == null || previous.get() != this) {
-                    WeakReference<BottomBinding> current = new WeakReference<>(this);
-                    if (glass) chrome.glass = current;
-                    else chrome.regular = current;
+                    var next = new WeakReference<>(this);
+                    if (glass) chrome.glass = next;
+                    else chrome.regular = next;
                 }
                 notifyChromePlacement(root, chrome);
             } catch (RuntimeException | LinkageError ignored) {
@@ -220,26 +285,6 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
             }
             return result;
         }
-    }
-
-    private int actualBottomTop(View root, int origin) throws ReflectiveOperationException {
-        BottomChrome chrome = BOTTOM_CHROME.get(root);
-        if (chrome == null || !chrome.witnessedPlacement) return fallbackChromeBottom;
-        int fallback = listBounds.bottom;
-        // Both can briefly coexist during mode changes. Neither detached nor clipped-out
-        // navigation is a clip boundary. Use the more restrictive visible bound.
-        return TimelineThumbGeometry.clipTrackBottom(fallback,
-                chromeTop(chrome.regular, origin, fallback), chromeTop(chrome.glass, origin, fallback));
-    }
-
-    private int chromeTop(WeakReference<BottomBinding> ref, int origin, int fallback) throws ReflectiveOperationException {
-        BottomBinding binding = ref == null ? null : ref.get();
-        Object coords = binding == null ? null : binding.coordinates;
-        if (coords == null || !Boolean.TRUE.equals(a.isAttached.invoke(coords))) return fallback;
-        Object bounds = a.inWindow.invoke(null, coords, true);
-        float top = a.top.getFloat(bounds), bottom = a.bottom.getFloat(bounds);
-        return Float.isFinite(top) && Float.isFinite(bottom) && bottom > top
-                ? Math.round(top) - origin : fallback;
     }
 
     static boolean visibleInHost(View local, ViewGroup host) {
@@ -259,15 +304,27 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
                 && Boolean.TRUE.equals(a.isAttached.invoke(snapshotCoords));
     }
 
+    private ClipWake pendingClipWake(ViewGroup host) {
+        if (pendingWake && snapshotHost == host && snapshotCoords == coords && coords != null) {
+            return new ClipWake(host, coords);
+        }
+        return clipWake;
+    }
+
     private boolean readySnapshot(View local, ViewGroup host) throws ReflectiveOperationException {
         if (!attachedSnapshot(local, host)) {
             invalidateSnapshot();
         } else if (!visibleInHost(local, host)) {
             hidePaint();
-        } else if (!readListGeometry(host, snapshotCoords, snapshotAfterPadding, local)
-                || !listBounds.equals(measuredListBounds) || fallbackChromeBottom != measuredFallbackBottom) {
+        } else if (!readListGeometry(host, snapshotCoords, local)
+                || !listBounds.equals(measuredListBounds) || railBottom != measuredRailBottom) {
             // Compose can move an attached coordinator in place. The old list measurement
             // must not be used to paint over a different viewport, even if its identity matches.
+            // Retain a root-property refresh even if the clip changes again before pre-draw.
+            if (host == overlayOwner && !java.util.Objects.equals(observedRootClip, host.getClipBounds())) {
+                clipWake = pendingClipWake(host);
+                rootClipRefresh = true;
+            }
             invalidateSnapshot();
         } else {
             return true;
@@ -287,7 +344,7 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
                 // The root paints its ViewGroupOverlay after drawing ordinary children.
                 // Updating the already attached overlay here also catches placement
                 // that happened during those children, after root pre-draw ran.
-                scrollbar.place(host, visible, pending);
+                scrollbar.place(host, visible, visibleMetrics(local));
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             invalidateSnapshot();
@@ -295,8 +352,44 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
     }
 
     private void updateChromeIntersection(View local, ViewGroup host, int origin) throws ReflectiveOperationException {
-        visible.set(listBounds.left, actualHeaderBottom(local, origin, listBounds.top),
-                listBounds.right, actualBottomTop(host, origin));
+        long now = SystemClock.uptimeMillis();
+        int header = actualHeaderBottom(local, origin, listBounds.top);
+        headerGuard.update(header, now);
+        int top = Math.max(header, headerGuard.position(now));
+        int width = NativeFollowingScrollbar.thickness(local.getResources());
+        int left = host.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? listBounds.left : listBounds.right - width;
+        int bottom = railBottom;
+        BottomChrome chrome = BOTTOM_CHROME.get(host);
+        if (chrome != null) {
+            bottom = Math.min(occludedBottom(chrome.regular, origin, left, width),
+                    occludedBottom(chrome.glass, origin, left, width));
+        }
+        // A floating navigation pill away from this strip must not shorten it. If
+        // actual chrome intersects this strip or the system reserves pixels, clip there.
+        visible.set(listBounds.left, top, listBounds.right,
+                top >= listBounds.bottom || bottom - top <= 2 * width ? top : bottom);
+        if (headerGuard.animating(now)) host.postInvalidateOnAnimation();
+    }
+
+    private int occludedBottom(WeakReference<BottomBinding> ref, int origin, int railLeft, int width)
+            throws ReflectiveOperationException {
+        BottomBinding binding = ref == null ? null : ref.get();
+        Object coords = binding == null ? null : binding.coordinates;
+        if (coords == null || !Boolean.TRUE.equals(a.isAttached.invoke(coords))) return railBottom;
+        Object bounds = a.inWindow.invoke(null, coords, true);
+        float top = a.top.getFloat(bounds), bottom = a.bottom.getFloat(bounds);
+        float left = a.left.getFloat(bounds) - windowOffset[0], right = a.right.getFloat(bounds) - windowOffset[0];
+        if (!Float.isFinite(top) || !Float.isFinite(bottom) || !Float.isFinite(left) || !Float.isFinite(right)
+                || bottom <= top || right <= left || left >= railLeft + width || right <= railLeft
+                || bottom - origin <= listBounds.top) return railBottom;
+        return Math.min(railBottom, (int) Math.floor(top) - origin);
+    }
+
+    private TimelineThumbGeometry.Metrics visibleMetrics(View local) {
+        if (pending == null) return null;
+        return TimelineThumbGeometry.stableTrackPose(pending, Math.max(0, windowFrame.top - screenOffset[1]),
+                visible.top, visible.top, visible.bottom, visible.top, visible.bottom,
+                NativeFollowingScrollbar.thickness(local.getResources()));
     }
 
     private void onHostWindowVisibility(int visibility) {
@@ -304,6 +397,8 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
         lastWindowVisibility = visibility;
         if (visibility != View.VISIBLE) {
             pendingWake = false;
+            clipWake = null;
+            if (scrollbar != null) scrollbar.invalidateBottomWitness();
             return;
         }
         View local = localView.get();
@@ -418,21 +513,43 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
 
     /** Actual native attempt, including a fractional or blocked delta. No list mutation. */
     public static void onScrollAttempt(Object state, float delta) {
-        if (delta != 0 && Float.isFinite(delta)) onProgrammaticScroll(state);
+        // The stock LazyList callback uses positive internal deltas for backward
+        // movement. Invalidate before coalescing, even if the request is blocked:
+        // a retreat and return can otherwise share one measurement and one draw.
+        if (delta != 0 && Float.isFinite(delta)) noteScroll(state, false, delta > 0);
     }
 
     /** Also called by the verified requestScrollToItem method on the pinned host. */
-    public static void onProgrammaticScroll(Object state) {
+    public static void onProgrammaticScroll(Object state) { noteScroll(state, true, false); }
+
+    private static void noteScroll(Object state, boolean seek, boolean backward) {
         if (!Looper.getMainLooper().isCurrentThread()) return;
         try {
             WeakReference<FollowingTimelineThumb> ref = LIVE_LISTS.get(state);
             FollowingTimelineThumb current = ref == null ? null : ref.get();
-            if (current == null || current.snapshotHost == null
-                    || !SettingsRegistry.getBooleanOrDefault(ENABLED)) return;
+            if (current == null || !current.registered() || !SettingsRegistry.getBooleanOrDefault(ENABLED)) return;
             View local = current.localView.get();
+            if (local == null || !local.isAttachedToWindow() || !local.getRootView().isAttachedToWindow()) return;
+            // Stock input revokes completed or pending bottom evidence even
+            // between a root clip invalidating paint and the next live snapshot.
+            if (seek) current.resetPaging();
+            if (backward) current.paging.retreat();
+            if (seek || backward) {
+                if (current.scrollbar != null) current.scrollbar.invalidateBottomWitness();
+                current.bottomHold.cancel();
+                current.attemptedBottom = null;
+            }
+            // Painting and waking still need a valid, visible snapshot.
             ViewGroup host = current.snapshotHost;
+            if (host == null) return;
             if (!current.attachedSnapshot(local, host)) { current.invalidateSnapshot(); return; }
             if (!visibleInHost(local, host)) { current.hidePaint(); return; }
+            // After an idle gap, a new stock interaction can retry a missed
+            // hold even if the held frontier quantizes both poses to the end.
+            // Continuous fling deltas do not replenish the hold budget.
+            long now = SystemClock.uptimeMillis();
+            if (now - current.lastNativeInteraction >= 300) current.attemptedBottom = null;
+            current.lastNativeInteraction = now;
             // The deduped queued update verifies live geometry before both paint and wake.
             current.pendingWake = true;
             PatchPathDiagnostics.hit(27);
@@ -479,6 +596,13 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
         // Compose owns this node for the active scope. Keep it until a replacement or detach;
         // a weak coordinate handle may disappear without a new placement callback.
         PatchPathDiagnostics.hit(17);
+        if (coords != coordinates) {
+            // Neither an active nor a held scroll wake crosses a placement
+            // replacement. A -> B -> A is still a different ownership history.
+            clipWake = null;
+            pendingWake = false;
+            if (coords != null) resetPaging();
+        }
         coords = coordinates;
         if (snapshotHost == null) return null;
         try {
@@ -513,7 +637,7 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
         return null;
     }
 
-    private boolean readListGeometry(ViewGroup host, Object coordinates, int afterPadding, View local)
+    private boolean readListGeometry(ViewGroup host, Object coordinates, View local)
             throws ReflectiveOperationException {
         Object clipped = a.inWindow.invoke(null, coordinates, true);
         float clipTop = a.top.getFloat(clipped), clipBottom = a.bottom.getFloat(clipped);
@@ -526,21 +650,23 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
         host.getLocationOnScreen(screenOffset);
         // Use the actual list/window clip, before the independently moving chrome clamp.
         host.getWindowVisibleDisplayFrame(windowFrame);
-        int top = Math.max(Math.max(0, windowFrame.top - screenOffset[1]), Math.round(clipTop) - windowOffset[1]);
-        int bottom = Math.min(Math.min(host.getHeight(), windowFrame.bottom - screenOffset[1]),
+        // The root's rectangular compositor clip is separate from the overlay layer.
+        Rect rootClip = host.getClipBounds();
+        int rootTop = rootClip == null ? 0 : Math.max(0, rootClip.top);
+        int rootBottom = rootClip == null ? host.getHeight() : Math.min(host.getHeight(), rootClip.bottom);
+        int rootLeft = rootClip == null ? 0 : Math.max(0, rootClip.left);
+        int rootRight = rootClip == null ? host.getWidth() : Math.min(host.getWidth(), rootClip.right);
+        int top = Math.max(Math.max(rootTop, windowFrame.top - screenOffset[1]), Math.round(clipTop) - windowOffset[1]);
+        int bottom = Math.min(Math.min(rootBottom, windowFrame.bottom - screenOffset[1]),
                 Math.round(clipBottom) - windowOffset[1]);
         if (bottom <= top) { PatchPathDiagnostics.sample(23, top, bottom, host.getHeight()); return false; }
         // The display frame can change on X independently of both Compose and root bounds.
-        int left = Math.max(Math.max(0, windowFrame.left - screenOffset[0]),
+        int left = Math.max(Math.max(rootLeft, windowFrame.left - screenOffset[0]),
                 Math.round(clipLeft) - windowOffset[0]);
-        int right = Math.min(Math.min(host.getWidth(), windowFrame.right - screenOffset[0]),
+        int right = Math.min(Math.min(rootRight, windowFrame.right - screenOffset[0]),
                 Math.round(clipRight) - windowOffset[0]);
         if (right - left < NativeFollowingScrollbar.thickness(local.getResources())) return false;
-        // Before chrome is witnessed, keep the conservative content-reservation edge.
-        Object raw = a.inWindow.invoke(null, coordinates, false);
-        float rawBottom = a.bottom.getFloat(raw);
-        measuredFallbackBottom = Float.isFinite(rawBottom)
-                ? Math.min(bottom, Math.round(rawBottom) - windowOffset[1] - afterPadding) : bottom;
+        measuredRailBottom = Math.min(rootBottom, windowFrame.bottom - screenOffset[1]);
         measuredListBounds.set(left, top, right, bottom);
         return true;
     }
@@ -576,7 +702,7 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
         if (a.reversed.getBoolean(measure) || !isVertical(a.orientation.get(measure))) { PatchPathDiagnostics.hit(20); invalidateSnapshot(); return; }
         int start = a.viewportStart.getInt(measure), end = a.viewportEnd.getInt(measure);
         int before = Math.max(0, -start), after = Math.max(0, a.afterPadding.getInt(measure));
-        if (!readListGeometry(host, coordinates, after, local)) { invalidateSnapshot(); return; }
+        if (!readListGeometry(host, coordinates, local)) { invalidateSnapshot(); return; }
         // Chrome can move independently. Scroll metrics use the lazy list's own padded viewport.
         int effectiveStart = start + before;
         int effectiveEnd = end - after;
@@ -585,13 +711,19 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
             invalidateSnapshot(); return;
         }
 
+        if (pagingHost == null || pagingHost.get() != host) {
+            resetPaging();
+            pagingHost = new WeakReference<>(host);
+        }
         List<?> rows = (List<?>) a.visibleItems.get(measure);
         int total = a.total.getInt(measure);
         var exclusions = FollowingScrollbarRows.forMeasure(a.firstMeasured.get(measure), total);
         int contentTotal = exclusions == null ? total : exclusions.contentCount();
         int first = Integer.MAX_VALUE, last = -1;
-        int lastStock = -1;
+        int lastStock = -1, firstSpan = 1, lastSpan = 1;
         long from = 0, to = 0;
+        Object firstItem = null, lastItem = null;
+        boolean replaced = false;
         for (Object item : rows) {
             if (!a.itemType.isInstance(item)) continue;
             int row = (Integer) a.index.invoke(item), offset = a.itemOffset.getInt(item), size = (Integer) a.extent.invoke(item);
@@ -599,8 +731,13 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
             if (row < 0 || row >= total || size <= 0 || rowBottom <= effectiveStart || offset >= effectiveEnd) continue;
             int contentRow = exclusions == null ? row : exclusions.contentIndex(row);
             if (contentRow < 0) continue;
-            if (contentRow < first) { first = contentRow; from = offset; }
-            if (contentRow > last) { last = contentRow; lastStock = row; to = rowBottom; }
+            if (contentRow == anchorFirst || contentRow == anchorLast) {
+                Object key = a.key.invoke(item);
+                if ((contentRow == anchorFirst && !Objects.equals(key, anchorFirstKey))
+                        || (contentRow == anchorLast && !Objects.equals(key, anchorLastKey))) replaced = true;
+            }
+            if (contentRow < first) { first = contentRow; from = offset; firstSpan = size; firstItem = item; }
+            if (contentRow > last) { last = contentRow; lastStock = row; to = rowBottom; lastSpan = size; lastItem = item; }
         }
         // Project retained endpoints and viewport into the same content coordinate.
         // A leading spinner still occupies physical space after the header drops out.
@@ -622,20 +759,33 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
                 }
             }
         }
-        // Keep the viewport start as the origin after projection.
-        TimelineThumbGeometry.Metrics metrics = TimelineThumbGeometry.recyclerMetrics(contentTotal, first, last,
-                from - removedFrom + removedStart, to - removedTo + removedStart,
-                effectiveStart, effectiveEnd - (int) (removedEnd - removedStart));
+        // Keep the viewport start as the origin after projection. Retain raw estimates
+        // in diagnostics; they no longer drive the painted position.
+        long contentFirst = from - removedFrom + removedStart;
+        long contentLast = to - removedTo + removedStart;
+        int contentEnd = effectiveEnd - (int) (removedEnd - removedStart);
+        TimelineThumbGeometry.Metrics raw = TimelineThumbGeometry.recyclerMetrics(contentTotal, first, last,
+                contentFirst, contentLast, effectiveStart, contentEnd);
         if (last < 0) PatchPathDiagnostics.hit(24);
-        else if (metrics == null) PatchPathDiagnostics.hit(25);
+        else if (raw == null) PatchPathDiagnostics.hit(25);
         else {
-            PatchPathDiagnostics.sample(26, metrics.range, metrics.extent, metrics.offset);
-            PatchPathDiagnostics.sample(74, contentTotal, metrics.extent, metrics.offset);
+            PatchPathDiagnostics.sample(26, raw.range, raw.extent, raw.offset);
+            PatchPathDiagnostics.sample(74, contentTotal, raw.extent, raw.offset);
+        }
+        TimelineThumbGeometry.Metrics metrics = null;
+        if (replaced || contentTotal <= 0) resetPaging();
+        if (last >= 0 && contentEnd > effectiveStart) {
+            anchorFirst = first;
+            anchorLast = last;
+            anchorFirstKey = a.key.invoke(firstItem);
+            anchorLastKey = firstItem == lastItem ? anchorFirstKey : a.key.invoke(lastItem);
+            double head = first + rowFraction(effectiveStart - contentFirst, firstSpan);
+            double tail = last + rowFraction(contentEnd - (contentLast - lastSpan), lastSpan);
+            metrics = paging.measure(contentTotal, head, tail);
         }
         int oldLeft = visible.left, oldTop = visible.top, oldRight = visible.right, oldBottom = visible.bottom;
         listBounds.set(measuredListBounds);
-        fallbackChromeBottom = measuredFallbackBottom;
-        snapshotAfterPadding = after;
+        railBottom = measuredRailBottom;
         updateChromeIntersection(local, host, windowOffset[1]);
         if (!pendingWake && snapshotCoords == coordinates && snapshotHost == host && sameMetrics(metrics, pending)
                 && visible.left == oldLeft && visible.top == oldTop && visible.right == oldRight
@@ -646,7 +796,7 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
         pending = metrics;
         if (scrollbar != null) {
             if (overlayOwner == host && visibleInHost(local, host) && visible.bottom > visible.top) {
-                scrollbar.place(host, visible, pending);
+                scrollbar.place(host, visible, visibleMetrics(local));
             } else {
                 scrollbar.suppressPaint();
             }
@@ -656,19 +806,30 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
         queueViewUpdate();
     }
 
+    private static double rowFraction(long pixels, int span) {
+        return Math.max(0, Math.min(1, (double) pixels / span));
+    }
+
     private static boolean sameMetrics(TimelineThumbGeometry.Metrics a, TimelineThumbGeometry.Metrics b) {
-        return a == b || (a != null && b != null && a.range == b.range && a.extent == b.extent && a.offset == b.offset);
+        return a == b || (a != null && b != null && a.range == b.range && a.extent == b.extent && a.offset == b.offset
+                && a.presentationEpoch == b.presentationEpoch);
     }
 
     private void invalidateSnapshot() {
         snapshotCoords = null;
         snapshotHost = null;
         pending = null;
-        hidePaint();
+        bottomHold.cancel();
+        attemptedBottom = null;
+        rasterTraversalOpen = rootUncovered = false;
+        if (!rootClipRefresh) clipWake = null;
+        pendingWake = false;
+        if (scrollbar != null) scrollbar.suppressPaint();
     }
 
     private void hidePaint() {
         pendingWake = false;
+        clipWake = null;
         if (scrollbar != null) scrollbar.suppressPaint();
     }
 
@@ -701,8 +862,11 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
             }
             if (scrollbar == null) {
                 scrollbar = NativeFollowingScrollbar.create(host, view.getContext(), theme);
+                NativeFollowingScrollbar target = scrollbar;
+                target.setFrameRasterListener(witness -> recordBottomRaster(target, witness));
                 PatchPathDiagnostics.hit(30);
                 overlayOwner = host;
+                observedRootClip = host.getClipBounds();
                 mode = theme;
                 if (visible.bottom <= visible.top) scrollbar.suppressPaint();
                 host.getOverlay().add(scrollbar);
@@ -713,7 +877,7 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
                 observeHostWindow(host, observer);
                 PatchPathDiagnostics.hit(31);
             }
-            if (visible.bottom > visible.top) scrollbar.show(host, visible, pending, pendingWake);
+            if (visible.bottom > visible.top) scrollbar.show(host, visible, visibleMetrics(view), pendingWake);
             else scrollbar.suppressPaint();
             pendingWake = false;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
@@ -723,8 +887,83 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
         }
     }
 
+    private void recordBottomRaster(NativeFollowingScrollbar source, NativeFollowingScrollbar.BottomWitness witness) {
+        if (!rasterTraversalOpen || source != scrollbar || !registered()) return;
+        if (witness != null && !witness.equals(attemptedBottom) && source.isCurrentWitness(witness)
+                && rootAllowsBottom(overlayOwner, source)) {
+            // A newer revision must not lose its first fresh raster while an
+            // older ticket is delayed. No list state is read or changed here.
+            bottomHold.cancel();
+            if (bottomHold.start(source, overlayOwner, witness,
+                    () -> source == scrollbar && registered() && source.isCurrentWitness(witness)
+                            && rootAllowsBottom(overlayOwner, source),
+                    () -> { if (rebaseAfterPaint(source, witness)) source.markBottomDelivered(witness); })) {
+                attemptedBottom = witness;
+            }
+        }
+        // The very first fresh layer on a reopening traversal can start and
+        // count immediately. A cached bitmap never invokes this observer.
+        bottomHold.noteDraw(source, witness, rasterTraversal);
+    }
+
+    private boolean rebaseAfterPaint(NativeFollowingScrollbar source, NativeFollowingScrollbar.BottomWitness witness) {
+        if (!Looper.getMainLooper().isCurrentThread() || source != scrollbar || !registered()) return false;
+        try {
+            if (!readySnapshot(localView.get(), overlayOwner)) return false;
+            // A root compositor outline may clip the completed raster layer. It
+            // is not represented by the child's raster clip. Do not certify an
+            // arbitrary mask from its bounds or hide the live scrollbar for it.
+            if (!rootAllowsBottom(overlayOwner, source)) return false;
+            // An animation callback may be ahead of the next traversal. Refresh the
+            // live viewport/rail first; any different committed paint pose rejects the token.
+            readMetrics();
+            if (!source.isCurrentWitness(witness) || !paging.paintedBottom(witness.generation())) return false;
+            if (paging.needsRebase()) readMetrics();
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            invalidateSnapshot();
+            return false;
+        }
+    }
+
+    private static boolean rootAllowsBottom(View root, NativeFollowingScrollbar source) {
+        // Scope: the steady platform DecorView of the pinned X app. Shell/OEM
+        // composition and arbitrary hidden RenderNode masks are not attestable.
+        if (root == null || !root.isAttachedToWindow() || !root.isShown() || !root.hasWindowFocus()
+                || root.getAlpha() != 1f || !root.getMatrix().isIdentity() || source.getAlpha() != 1f
+                || !root.getClass().getName().equals("com.android.internal.policy.DecorView")) return false;
+        var animation = root.getAnimation();
+        if (animation != null && !animation.hasEnded()) return false;
+        Rect strip = new Rect(source.getLeft(), source.getBottom() - 1, source.getRight(), source.getBottom());
+        if (strip.isEmpty() || strip.left < 0 || strip.top < 0 || strip.right > root.getWidth() || strip.bottom > root.getHeight()) return false;
+        Rect bounds = root.getClipBounds();
+        if (bounds != null && !bounds.contains(strip)) return false;
+        if (!root.getClipToOutline()) return true;
+        var provider = root.getOutlineProvider();
+        if (provider == null) return true;
+        var outline = new android.graphics.Outline();
+        try {
+            provider.getOutline(root, outline);
+        } catch (RuntimeException | LinkageError ignored) {
+            return false;
+        }
+        if (outline.isEmpty()) return true;
+        var clip = new Rect();
+        // Complex or rounded outlines do not supply a true rectangular proof.
+        return outline.getRadius() == 0 && outline.getRect(clip) && clip.contains(strip);
+    }
+
+    private void resetPaging() {
+        paging.reset();
+        anchorFirst = anchorLast = -1;
+        anchorFirstKey = anchorLastKey = null;
+    }
+
     private void clearNativeState() {
         coords = null;
+        resetPaging();
+        pagingHost = null;
+        headerGuard.reset();
         invalidateSnapshot();
         MAIN.removeCallbacks(updateOnMain);
         enqueued = false;
@@ -741,6 +980,12 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
     }
 
     private void stopObservingHost(ViewGroup root) {
+        bottomHold.cancel();
+        attemptedBottom = null;
+        observedRootClip = null;
+        clipWake = null;
+        rasterTraversalOpen = rootUncovered = rootClipRefresh = false;
+        MAIN.removeCallbacks(closeRasterTraversal);
         BottomChrome chrome = BOTTOM_CHROME.get(root);
         if (chrome != null) chrome.observers.remove(lateChromePlacement);
         ViewTreeObserver observer = root.getViewTreeObserver();
@@ -773,7 +1018,7 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
 
     private static final class Access {
         final Class<?> observer, itemType;
-        final Method start, end, get, update, consume, drawContent, measure, index, extent, extentWithSpacing, isAttached, inWindow;
+        final Method start, end, get, update, consume, drawContent, measure, index, key, extent, extentWithSpacing, isAttached, inWindow;
         final Field firstMeasured, visibleItems, viewportStart, viewportEnd, total, reversed, orientation, itemOffset, afterPadding, left, top, right, bottom;
         final Object viewLocal;
 
@@ -809,6 +1054,7 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
             afterPadding = metrics.getField("t");
             itemType = Class.forName("androidx.compose.foundation.lazy.y", false, loader);
             index = itemType.getMethod("getIndex");
+            key = itemType.getMethod("getKey");
             itemOffset = itemType.getField("p");
             extent = itemType.getMethod("a");
             extentWithSpacing = itemType.getMethod("m");
