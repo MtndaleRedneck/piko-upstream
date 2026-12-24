@@ -26,6 +26,12 @@ Tap the button to add Piko as a patch source in Morphe Manager:
   <img src="docs/images/add-to-morphe.svg" alt="Add to Morphe" height="48">
 </a>
 
+To use this fork as the source instead, add `MtndaleRedneck/piko-upstream`. It currently points to a Piko bundle published by upstream.
+
+<a href="https://morphe.software/add-source?github=MtndaleRedneck%2Fpiko-upstream">
+  <img src="docs/images/add-to-morphe.svg" alt="Add the piko-upstream fork to Morphe Manager" height="48">
+</a>
+
 Then patch Twitter/X or Instagram:
 1. Tap X or Instagram app icon in Morphe
 2. Download original APKM file from ApkMirror. Do _not_ unspilt or modify the file, Morphe patches APKM directly
