@@ -53,26 +53,17 @@ private fun homeNavStateParameterIndex(parameters: List<String>): Int? {
     )
 }
 
-private object NewXHomeTabbedScaffoldClassFingerprint : Fingerprint(
-    definingClass = "Lcom/x/home/tabbed/",
-    returnType = "V",
-    filters =
-        listOf(
-            string("scaffold_home_tabbed"),
-        ),
-)
-
 /**
  * Top bar header composable in Compose home tabbed scaffold.
  *
- * The scaffold and tab bar siblings in the same class also satisfy the generic Compose shape, and
- * the first dex-order match was silently the scaffold. The header's nullable home-nav state
- * parameter is the discriminator, and nulling that parameter is the mutation contract: the
- * header's only branch on it renders the upsell chip.
+ * Anchors directly on `"home_navigation_bar_title"` rather than a package prefix or the
+ * `scaffold_home_tabbed` owner (R8 split those composables across `com/x/promoted/` and
+ * `com/x/subscriptions/` in 12.54.2). The header's nullable home-nav state parameter is the
+ * mutation contract: the header's only branch on it renders the upsell chip.
  */
 private object NewXHomeNavUpsellComposableFingerprint : Fingerprint(
-    classFingerprint = NewXHomeTabbedScaffoldClassFingerprint,
     returnType = "V",
+    filters = listOf(string("home_navigation_bar_title")),
     custom = { method, _ ->
         val parameters = method.parameterDescriptors()
         parameters.hasComposeShape(
@@ -170,7 +161,7 @@ val hidePremiumUpsellPatch =
             val composeMatch =
                 requireExactlyOne(
                     label = "NewX home-nav upsell composable",
-                    candidates = NewXHomeNavUpsellComposableFingerprint.scopedMatchAll(),
+                    candidates = NewXHomeNavUpsellComposableFingerprint.scopedMatchAllOrNull().orEmpty(),
                 )
             composeMatch.method.apply {
                 // The fingerprint guarantees this register holds the nullable home-nav state.

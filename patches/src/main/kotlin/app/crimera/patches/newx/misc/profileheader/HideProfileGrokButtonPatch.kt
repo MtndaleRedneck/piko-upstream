@@ -12,7 +12,9 @@ import app.crimera.bytecode.methodReference
 import app.crimera.patches.common.destinationRegisterOrNull
 import app.crimera.patches.common.requireExactlyOne
 import app.crimera.patches.common.scopedMatchAllOrNull
-import app.crimera.patches.newx.models.fieldForToStringLabel
+import app.crimera.patches.newx.models.clearFieldsInConstructorWhenEnabled
+import app.crimera.patches.newx.models.fieldForOutlinedToStringField
+import app.crimera.patches.newx.models.toStringModelFingerprint
 import app.crimera.patches.newx.settings.Categories
 import app.crimera.patches.newx.settings.newXToggle
 import app.crimera.patches.newx.utils.Constants.COMPATIBILITY_NEW_X
@@ -30,17 +32,11 @@ import app.morphe.patcher.util.p0Register
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 
-private const val STRING_DESCRIPTOR = "Ljava/lang/String;"
-private const val PROFILE_MENU_ITEMS_PREFIX = "ProfileMenuItems(askGrokItem="
+private const val PROFILE_MENU_ITEMS_CLASS = "ProfileMenuItems"
+private const val ASK_GROK_ITEM_FIELD = "askGrokItem"
 
 private val profileMenuItemsToStringFingerprint =
-    Fingerprint(
-        definingClass = "Lcom/x/profile/header/",
-        name = "toString",
-        returnType = STRING_DESCRIPTOR,
-        parameters = emptyList(),
-        filters = listOf(string(PROFILE_MENU_ITEMS_PREFIX)),
-    )
+    toStringModelFingerprint(PROFILE_MENU_ITEMS_CLASS, ASK_GROK_ITEM_FIELD)
 
 private fun clearFieldInConstructorWhenEnabled(
     classType: String,
@@ -138,13 +134,12 @@ val newXHideProfileGrokButtonPatch =
                 requireExactlyOne(
                     "NewX ProfileMenuItems.toString",
                     profileMenuItemsToStringFingerprint.scopedMatchAllOrNull().orEmpty(),
-                ) { it.classDef.type }
+                ) { it.originalClassDef.type }
             val askGrokItemField =
-                menuItemsMatch.originalMethod.fieldForToStringLabel(PROFILE_MENU_ITEMS_PREFIX)
-            clearFieldInConstructorWhenEnabled(
-                classType = menuItemsMatch.classDef.type,
-                field = askGrokItemField,
+                menuItemsMatch.originalMethod.fieldForOutlinedToStringField(ASK_GROK_ITEM_FIELD)
+            mutableClassDefBy(menuItemsMatch.originalClassDef.type).clearFieldsInConstructorWhenEnabled(
                 settingId = hideProfileGrokButton.id,
+                fields = listOf(askGrokItemField),
                 label = "NewX ProfileMenuItems",
             )
         }

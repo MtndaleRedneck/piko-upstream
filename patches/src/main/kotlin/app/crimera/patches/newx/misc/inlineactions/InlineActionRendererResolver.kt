@@ -548,7 +548,7 @@ private fun Instruction.sourceWordOffset(register: Int): Int? {
 
 private val WIDE_MOVE_OPCODES = setOf(Opcode.MOVE_WIDE, Opcode.MOVE_WIDE_FROM16, Opcode.MOVE_WIDE_16)
 
-private fun Instruction.destinationRegisterOrNull(): Int? {
+internal fun Instruction.destinationRegisterOrNull(): Int? {
     if (!opcode.setsRegister()) return null
     return when (this) {
         is ThreeRegisterInstruction -> registerA
