@@ -5,13 +5,20 @@ import app.crimera.bytecode.Target
 import app.crimera.bytecode.insertHook
 import app.crimera.bytecode.methodReference
 import app.crimera.patches.common.requireExactlyOne
-import app.crimera.patches.common.scopedMatchAll
 import app.crimera.patches.newx.misc.inlineactions.parameterRegister
 import app.crimera.patches.newx.settings.Categories
 import app.crimera.patches.newx.settings.newXToggle
 import app.crimera.patches.newx.utils.unsupportedOnMount
 import app.crimera.patches.settings.settingStrings
-import app.morphe.patcher.Fingerprint
+import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
+import com.android.tools.smali.dexlib2.iface.reference.TypeReference
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction
+import com.android.tools.smali.dexlib2.iface.Method
+import com.android.tools.smali.dexlib2.iface.ClassDef
+import app.morphe.patcher.util.returnEarly
+import app.morphe.patcher.patch.mutableClassDefBy
+import app.morphe.patcher.patch.classDefForEach
+import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.ApkFileType
 import app.morphe.patcher.patch.AppTarget
@@ -30,11 +37,8 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 private const val REVERSE_BAR = "Lapp/morphe/extension/newx/timeline/ReverseBarAutoHide;"
 private const val HOME_TOP = "Lapp/morphe/extension/newx/timeline/HomeTopChrome;"
-private const val HOME_BEHAVIOR = "Lcom/x/home/tabbed/h1;"
-private const val HOME_OBSERVER = "Lcom/x/home/tabbed/g1;"
-private const val SIMPLE_SCROLL = "Lcom/x/main/tabs/s0;"
-private const val SNAP_SCROLL = "Lcom/x/main/tabs/m0;"
-private const val SNAP_ACCUMULATOR = "Lcom/x/main/tabs/o0;"
+private const val NESTED_SCROLL = "Landroidx/compose/ui/input/nestedscroll/a;"
+private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
 
 @Suppress("unused")
 val reverseBarAutoHidePatch = patch(
@@ -45,7 +49,7 @@ val reverseBarAutoHidePatch = patch(
     unsupportedOnMount(default = true)
     compatibleWith(Compatibility(
         name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM,
-        appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29)),
+        appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29), AppTarget(version = "12.54.3-prod.01", minSdk = 29)),
     ))
     category("Experimental")
     dependsOn(postBottomBarPolicyPatch)
@@ -58,9 +62,35 @@ val reverseBarAutoHidePatch = patch(
         rebootApp = true,
     )
     execute {
-        val simple = requireExactlyOne("Main tabs simple chrome scroll observer", Fingerprint(
-            definingClass = SIMPLE_SCROLL, name = "v", parameters = listOf("I", "J"), returnType = "J",
-        ).scopedMatchAll()).method
+        // R8 renames these classes on every X build, so every owner is resolved by shape.
+        val tabObservers = mutableListOf<ClassDef>()
+        val homeClasses = mutableListOf<ClassDef>()
+        classDefForEach { classDef ->
+            if (classDef.type.startsWith("Lcom/x/main/tabs/") && NESTED_SCROLL in classDef.interfaces) tabObservers += classDef
+            if (classDef.type.startsWith("Lcom/x/home/tabbed/")) homeClasses += classDef
+        }
+        fun Method.body() = implementation?.instructions?.toList().orEmpty()
+        fun ClassDef.preScroll() = methods.singleOrNull {
+            it.returnType == "J" && it.parameterTypes.map(CharSequence::toString) == listOf("I", "J")
+        }
+        fun Instruction.visibilityCall() = getReference<MethodReference>()?.takeIf {
+            it.definingClass.startsWith("Lcom/x/ui/common/") && it.returnType == "V" &&
+                it.parameterTypes.size == 2 && it.parameterTypes[1].toString() == "Z"
+        }
+        fun Instruction.accumulatorCall() = getReference<MethodReference>()?.takeIf {
+            it.definingClass.startsWith("Lcom/x/main/tabs/") && it.returnType == "Ljava/lang/Boolean;" &&
+                it.parameterTypes.map(CharSequence::toString) == listOf("F")
+        }
+        val simpleOwner = requireExactlyOne("Main tabs simple chrome scroll observer", tabObservers.filter { owner ->
+            owner.preScroll()?.body()?.count { it.visibilityCall() != null } == 2
+        })
+        val snapOwner = requireExactlyOne("Main tabs snap chrome scroll observer", tabObservers.filter { owner ->
+            owner.preScroll()?.body()?.count { it.accumulatorCall() != null } == 2
+        })
+        fun MutableClass.preScrollMethod() = methods.single {
+            it.returnType == "J" && it.parameterTypes.map(CharSequence::toString) == listOf("I", "J")
+        }
+        val simple = mutableClassDefBy(simpleOwner.type).preScrollMethod()
         val simpleBody = simple.instructions
         val readY = requireExactlyOne("Main tabs simple vertical delta extraction", simpleBody.indices.filter { index ->
             val ref = simpleBody[index].getReference<MethodReference>()
@@ -68,10 +98,11 @@ val reverseBarAutoHidePatch = patch(
         })
         val y = simpleBody.getOrNull(readY + 1) as? OneRegisterInstruction
             ?: throw PatchException("Missing simple chrome vertical delta")
-        val visibilityCalls = simpleBody.count { instruction ->
-            val ref = instruction.getReference<MethodReference>()
-            ref?.definingClass == "Lcom/x/ui/common/f4;" && ref.name == "e" && ref.returnType == "V"
-        }
+        val visibility = simpleBody.mapNotNull { it.visibilityCall() }
+        val visibilityCalls = visibility.size
+        val chromeClass = requireExactlyOne("Main tabs chrome owner", visibility.map { it.definingClass }.distinct())
+        val providerClass = requireExactlyOne("Main tabs chrome provider",
+            visibility.map { it.parameterTypes[0].toString() }.distinct())
         if (y.opcode != Opcode.MOVE_RESULT || simpleBody.getOrNull(readY - 1)?.opcode != Opcode.LONG_TO_INT ||
             simpleBody.getOrNull(readY - 2)?.opcode != Opcode.AND_LONG_2ADDR || visibilityCalls != 2) {
             throw PatchException("Main tabs simple chrome accumulator has changed")
@@ -81,15 +112,12 @@ val reverseBarAutoHidePatch = patch(
             moveResult(y.registerA, "F")
         }
 
-        val snap = requireExactlyOne("Main tabs snap chrome scroll observer", Fingerprint(
-            definingClass = SNAP_SCROLL, name = "v", parameters = listOf("I", "J"), returnType = "J",
-        ).scopedMatchAll()).method
+        val snapClass = mutableClassDefBy(snapOwner.type)
+        val snap = snapClass.preScrollMethod()
         val snapBody = snap.instructions
-        val accumulatorCalls = snapBody.indices.filter { index ->
-            val ref = snapBody[index].getReference<MethodReference>()
-            ref?.definingClass == SNAP_ACCUMULATOR && ref.name == "a" && ref.parameterTypes == listOf("F") &&
-                ref.returnType == "Ljava/lang/Boolean;"
-        }
+        val accumulator = requireExactlyOne("Main tabs snap accumulator",
+            snapBody.mapNotNull { it.accumulatorCall()?.definingClass }.distinct())
+        val accumulatorCalls = snapBody.indices.filter { snapBody[it].accumulatorCall() != null }
         val physicalGuardCall = accumulatorCalls.firstOrNull()
             ?: throw PatchException("Main tabs snap physical guard was not found")
         val step = requireExactlyOne("Main tabs snap's ordinary signed collapse delta", accumulatorCalls.filter { index ->
@@ -100,7 +128,7 @@ val reverseBarAutoHidePatch = patch(
         })
         if (accumulatorCalls.size != 2 || step <= physicalGuardCall ||
             snapBody.getOrNull(physicalGuardCall - 1)?.getReference<FieldReference>()?.let {
-                it.definingClass == SNAP_ACCUMULATOR && it.name == "d" && it.type == "F"
+                it.definingClass == accumulator && it.name == "d" && it.type == "F"
             } != true) {
             throw PatchException("Main tabs snap top-of-feed guard changed")
         }
@@ -112,18 +140,58 @@ val reverseBarAutoHidePatch = patch(
             moveResult(delta, "F")
         }
 
+        // The bottom controller is the one field of the provider the snap observer drives.
+        val bottomField = requireExactlyOne("Main tabs bottom chrome controller", snapClass.methods.flatMap { method ->
+            method.body().mapNotNull { instruction ->
+                instruction.getReference<FieldReference>()?.takeIf { it.definingClass == providerClass }?.name
+            }
+        }.distinct())
+        // The CompositionLocal that supplies the provider, read where the chrome owner consumes it.
+        val localField = requireExactlyOne("Main tabs chrome composition local", classDefBy(chromeClass).methods.flatMap { method ->
+            val body = method.body()
+            body.indices.mapNotNull { index ->
+                val local = body[index].getReference<FieldReference>()
+                    ?.takeIf { body[index].opcode == Opcode.SGET_OBJECT && it.definingClass == chromeClass }
+                    ?: return@mapNotNull null
+                local.name.takeIf {
+                    body.getOrNull(index + 3)?.opcode == Opcode.CHECK_CAST &&
+                        body[index + 3].getReference<TypeReference>()?.type == providerClass
+                }
+            }
+        }.distinct())
+        mutableClassDefBy(HOME_TOP).methods.single { it.name == "chromeNames" }.returnEarly(
+            "${chromeClass.removeSurrounding("L", ";").replace('/', '.')}|$localField|$bottomField",
+        )
+
         // Home creates one Material behavior used by its regular scaffold and glass header.
         // Subscribe to the same native bottom visibility inside that Home composition.
-        val home = requireExactlyOne("NewX Home top bar owner", Fingerprint(
-            definingClass = "Lcom/x/home/tabbed/a;", name = "f", returnType = "V",
-            parameters = listOf("Lcom/x/compose/core/q3;", "Lcom/x/home/v;", "Z", "Landroidx/compose/ui/Modifier;",
-                "Lkotlin/jvm/functions/Function1;", "Landroidx/compose/runtime/Composer;", "I"),
-        ).scopedMatchAll()).method
+        val behaviors = homeClasses.mapNotNull { owner ->
+            if (owner.methods.none { it.parameterTypes.isEmpty() && it.returnType == NESTED_SCROLL }) return@mapNotNull null
+            val observer = owner.fields.mapNotNull { field ->
+                homeClasses.singleOrNull { it.type == field.type && NESTED_SCROLL in it.interfaces }
+            }.singleOrNull() ?: return@mapNotNull null
+            owner.type to observer.type
+        }
+        val (behaviorType, observerType) = requireExactlyOne("NewX Home Material behavior", behaviors)
+        fun Instruction.isBehaviorCast() = opcode == Opcode.CHECK_CAST && getReference<TypeReference>()?.type == behaviorType
+        // R8 moves this composable into unrelated packages, so match it across every class.
+        val homeOwners = mutableListOf<Pair<ClassDef, Method>>()
+        classDefForEach { owner ->
+            owner.methods.forEach { method ->
+                val types = method.parameterTypes.map(CharSequence::toString)
+                if (method.returnType == "V" && types.size == 7 && types.drop(2) == listOf(
+                        "Z", "Landroidx/compose/ui/Modifier;", "Lkotlin/jvm/functions/Function1;", COMPOSER, "I",
+                    ) && method.body().any { it.isBehaviorCast() }
+                ) homeOwners += owner to method
+            }
+        }
+        val (homeOwner, homeMethod) = requireExactlyOne("NewX Home top bar owner", homeOwners)
+        val home = mutableClassDefBy(homeOwner.type).methods.single {
+            it.name == homeMethod.name && it.parameterTypes == homeMethod.parameterTypes
+        }
         val homeBody = home.instructions
-        val top = requireExactlyOne("NewX remembered Home Material behavior", homeBody.indices.filter { i ->
-            homeBody[i].opcode == Opcode.CHECK_CAST &&
-                homeBody[i].getReference<com.android.tools.smali.dexlib2.iface.reference.TypeReference>()?.type == HOME_BEHAVIOR
-        })
+        val top = requireExactlyOne("NewX remembered Home Material behavior",
+            homeBody.indices.filter { homeBody[it].isBehaviorCast() })
         val topRegister = (homeBody[top] as OneRegisterInstruction).registerA
         val composeParam = home.parameterRegister(5)
         val composer = requireExactlyOne("NewX Home top bar composer", (0 until top).mapNotNull { i ->
@@ -136,25 +204,27 @@ val reverseBarAutoHidePatch = patch(
 
         // Only this Home wrapper is gated, and only after a shared visibility binding succeeds.
         // The pre-scroll refresh prefix stays intact. No target scroll deltas or flings are edited.
-        for ((name, params, returnType) in listOf(
-            Triple("v", listOf("I", "J"), "J"),
-            Triple("H", listOf("I", "J", "J"), "J"),
-            Triple("l", listOf("J", "J", "Lkotlin/coroutines/Continuation;"), "Ljava/lang/Object;"),
+        val observerClass = mutableClassDefBy(observerType)
+        val delegateType = requireExactlyOne("NewX Home Material delegate type",
+            observerClass.fields.map { it.type }.filter { it.startsWith("Landroidx/compose/material3/") })
+        for ((params, returnType) in listOf(
+            listOf("I", "J") to "J",
+            listOf("I", "J", "J") to "J",
+            listOf("J", "J", "Lkotlin/coroutines/Continuation;") to "Ljava/lang/Object;",
         )) {
-            val match = requireExactlyOne("NewX Home Material scroll callback $name", Fingerprint(
-                definingClass = HOME_OBSERVER, name = name, parameters = params, returnType = returnType,
-            ).scopedMatchAll())
-            val original = match.method
+            val name = when (params.size) { 2 -> "v"; else -> if (returnType == "J") "H" else "l" }
+            val original = requireExactlyOne("NewX Home Material scroll callback $name", observerClass.methods.filter {
+                it.returnType == returnType && it.parameterTypes.map(CharSequence::toString) == params
+            })
             val body = original.instructions
             val firstParameter = original.parameterRegister(0)
             val receiver = firstParameter - 1
             val site = if (name == "v") requireExactlyOne("NewX Home Material delegate after refresh", body.indices.filter { i ->
                 val field = body[i].getReference<FieldReference>()
-                body[i].opcode == Opcode.IGET_OBJECT && field?.definingClass == HOME_OBSERVER && field.name == "b" &&
-                    field.type == "Landroidx/compose/material3/s4;"
+                body[i].opcode == Opcode.IGET_OBJECT && field?.definingClass == observerType && field.type == delegateType
             }) else 0
             if (name != "v" && body[site].getReference<FieldReference>()?.let {
-                    it.definingClass == HOME_OBSERVER && it.name == "a" && it.type == "Landroidx/compose/ui/input/nestedscroll/a;"
+                    it.definingClass == observerType && it.type == NESTED_SCROLL
                 } != true) throw PatchException("NewX Home Material scroll delegate changed")
             // The short native delegates have no dead local at entry. The clone's prologue
             // copies inputs back to their original DEX registers and reserves one byte slot.
@@ -176,8 +246,8 @@ val reverseBarAutoHidePatch = patch(
                     returnObject(receiver)
                 }
             }
-            match.classDef.methods.remove(original)
-            match.classDef.methods.add(observer)
+            observerClass.methods.remove(original)
+            observerClass.methods.add(observer)
         }
     }
 }

@@ -19,6 +19,11 @@ public final class HomeTopChrome {
 
     private HomeTopChrome() {}
 
+    /** "chrome owner class|composition local field|bottom controller field", set by the patch. */
+    private static String chromeNames() {
+        return "";
+    }
+
     public static void bind(Object homeBehavior, Object composer) {
         if (failed) return;
         try {
@@ -29,14 +34,14 @@ public final class HomeTopChrome {
             observer = a.observer.get(homeBehavior);
             if (observer == null) return;
             Object provider = a.consume.invoke(composer, a.chromeLocal.get(null));
-            Object controller = provider == null ? null : a.bottomController.get(provider);
+            Object controller = provider == null ? null : a.controller(provider);
             if (controller == null) {
                 synchronized (BINDINGS) { BINDINGS.remove(observer); }
                 return;
             }
             // Read the native snapshot during composition, then update top state only after
             // a successful Compose commit. Never write to the two state stores in composition.
-            boolean visible = Boolean.TRUE.equals(a.isVisible.invoke(controller));
+            boolean visible = a.visible(controller);
             Object state = a.topState.invoke(homeBehavior);
             if (state == null) {
                 synchronized (BINDINGS) { BINDINGS.remove(observer); }
@@ -140,17 +145,18 @@ public final class HomeTopChrome {
     }
 
     private static final class Access {
-        final Field observer, chromeLocal, bottomController, heightLimit;
-        final Method consume, isVisible, topState, collapsedFraction, setHeightOffset, sideEffect;
+        final Field observer, chromeLocal, heightLimit;
+        final String bottomName;
+        private Field bottomController;
+        private Method visibility;
+        final Method consume, topState, collapsedFraction, setHeightOffset, sideEffect;
         final Object callbackUnit;
 
         Access(Class<?> behavior, Class<?> composer) throws ReflectiveOperationException {
             ClassLoader loader = behavior.getClassLoader();
             Class<?> composerType = Class.forName("androidx.compose.runtime.Composer", false, loader);
-            Class<?> localType = Class.forName("androidx.compose.runtime.k2", false, loader);
-            Class<?> chrome = Class.forName("com.x.ui.common.f4", false, loader);
-            Class<?> provider = Class.forName("com.x.ui.common.d4", false, loader);
-            Class<?> control = Class.forName("com.x.ui.common.c4", false, loader);
+            String[] names = chromeNames().split("\\|");
+            Class<?> chrome = Class.forName(names[0], false, loader);
             Class<?> effects = Class.forName("androidx.compose.runtime.l0", false, loader);
             // Host X renames Kotlin's Unit singleton. Referring to Unit.INSTANCE from an
             // extension links against a nonexistent field when a SideEffect commits on X.
@@ -163,16 +169,36 @@ public final class HomeTopChrome {
             }
             callbackUnit = unit.cast(unitField.get(null));
             observer = field(behavior, "b");
-            chromeLocal = field(chrome, "b");
-            bottomController = field(provider, "d");
-            consume = composer.getMethod("m", localType);
-            isVisible = control.getMethod("isVisible");
+            chromeLocal = field(chrome, names[1]);
+            Object local = chromeLocal.get(null);
+            Method consumer = null;
+            for (Method method : composer.getMethods()) {
+                if (method.getName().equals("m") && method.getParameterTypes().length == 1
+                        && method.getParameterTypes()[0].isInstance(local)) {
+                    consumer = method;
+                }
+            }
+            if (consumer == null) throw new NoSuchMethodException("Composer.m");
+            consume = consumer;
             topState = behavior.getMethod("d");
+            bottomName = names[2];
             Class<?> state = topState.getReturnType();
             heightLimit = field(state, "a");
             collapsedFraction = state.getMethod("a");
             setHeightOffset = state.getMethod("c", float.class);
             sideEffect = effects.getMethod("m", composerType, Function0.class);
+        }
+
+        Object controller(Object provider) throws ReflectiveOperationException {
+            if (bottomController == null) {
+                bottomController = field(provider.getClass(), bottomName);
+                visibility = bottomController.getType().getMethod("isVisible");
+            }
+            return bottomController.get(provider);
+        }
+
+        boolean visible(Object controller) throws ReflectiveOperationException {
+            return Boolean.TRUE.equals(visibility.invoke(controller));
         }
 
         private static Field field(Class<?> owner, String name) throws ReflectiveOperationException {
