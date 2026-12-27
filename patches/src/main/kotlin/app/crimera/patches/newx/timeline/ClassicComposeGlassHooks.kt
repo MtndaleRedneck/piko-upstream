@@ -222,14 +222,11 @@ private fun installFullGlassComposePaint(row: app.morphe.patcher.util.proxy.muta
     }
 }
 
-private const val SELECTION = "Lcom/x/ui/common/glass/s0;"
-private const val GEOMETRY = "Lcom/x/ui/common/glass/i1;"
 private const val DRAW_SCOPE = "Landroidx/compose/ui/graphics/drawscope/d;"
 private const val COMPACT = "Lapp/morphe/extension/newx/timeline/CompactGlassPaint;"
 
 private fun rememberIndicatorSlots(row: app.morphe.patcher.util.proxy.mutableTypes.MutableMethod) {
-    val selection = SELECTION
-    if (row.parameterTypes.getOrNull(1)?.toString() != selection || row.parameterTypes.getOrNull(5)?.toString() != LIST) {
+    if (row.parameterTypes.getOrNull(1)?.toString()?.startsWith("Lcom/x/ui/common/glass/") != true || row.parameterTypes.getOrNull(5)?.toString() != LIST) {
         throw PatchException("Glass highlight selection geometry moved")
     }
     row.addInstructions(0, """
@@ -244,7 +241,10 @@ internal val glassIndicatorPaintPatch = patch {
     execute {
         val batch = DetachedNewXMethodBatch()
         val row = requireExactlyOne("NewX glass navigation indicator items", Fingerprint(
-            definingClass = GLASS, name = "g", returnType = "V",
+            definingClass = "Lcom/x/ui/common/glass/", name = "g", returnType = "V",
+            custom = { method, _ -> method.parameterTypes.lastOrNull()?.toString() == "I" &&
+                method.parameterTypes.getOrNull(5)?.toString() == LIST &&
+                method.parameterTypes.getOrNull(1)?.toString()?.startsWith("Lcom/x/ui/common/glass/") == true },
         ).scopedMatchAll())
         rememberIndicatorSlots(batch.draft(row.classDef, row.method))
         installGlassIndicatorPaint(batch)
@@ -253,12 +253,20 @@ internal val glassIndicatorPaintPatch = patch {
 }
 
 private fun installGlassIndicatorPaint(batch: DetachedNewXMethodBatch) {
-    val geometry = GEOMETRY
-    val drawMatch = requireExactlyOne("NewX native glass indicator draw", Fingerprint(
-        definingClass = "Lcom/x/cashtag/s1;", name = "invoke", parameters = listOf(OBJ), returnType = OBJ,
-    ).scopedMatchAll())
+    val drawMatch = requireExactlyOne("NewX native glass indicator draw", glassIndicatorDraw().scopedMatchAll())
     val draw = batch.draft(drawMatch.classDef, drawMatch.method)
     val body = draw.instructions
+    // The geometry holder is the glass type with the float interpolator; selection is the other one.
+    val glassTypes = body.filter { it.opcode == Opcode.CHECK_CAST }
+        .mapNotNull { it.getReference<com.android.tools.smali.dexlib2.iface.reference.TypeReference>()?.type }
+        .filter { it.startsWith(GLASS_PACKAGE) }.distinct()
+    val geometry = requireExactlyOne("NewX glass indicator geometry", glassTypes.filter { type ->
+        body.any {
+            val ref = it.getReference<MethodReference>()
+            ref?.definingClass == type && ref.parameterTypes.map(CharSequence::toString) == listOf("[F", "F")
+        }
+    })
+    val selection = requireExactlyOne("NewX glass indicator selection", glassTypes.filter { it != geometry })
     val pivot = requireExactlyOne("native indicator corner radius", body.indices.filter { i ->
         val call = body[i]
         call.getReference<MethodReference>()?.toString() == "Ljava/lang/Math;->min(FF)F" &&
@@ -268,7 +276,7 @@ private fun installGlassIndicatorPaint(batch: DetachedNewXMethodBatch) {
     })
     val frame = body.take(pivot).takeLast(135)
     fun has(prefix: String) = body.take(pivot).any { it.getReference<com.android.tools.smali.dexlib2.iface.reference.TypeReference>()?.type == prefix }
-    if (body[pivot].registersUsed != listOf(1, 2) || !has(SELECTION) || !has(geometry) || !has(DRAW_SCOPE) ||
+    if (body[pivot].registersUsed != listOf(1, 2) || !has(selection) || !has(geometry) || !has(DRAW_SCOPE) ||
         frame.none { it.getReference<MethodReference>()?.toString() == "$geometry->a([FF)F" }) {
         throw PatchException("Native indicator bounds, state or scope moved")
     }

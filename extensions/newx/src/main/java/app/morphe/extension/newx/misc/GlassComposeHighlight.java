@@ -41,7 +41,7 @@ public final class GlassComposeHighlight {
             float current = ((Number) a.indexValue.invoke(a.animation.get(selection))).floatValue();
             int count = a.count.getInt(geometry);
             if (count != slot.count) return compactHeightOnly;
-            float unit = ((Number) a.toPx.invoke(density, 1f)).floatValue();
+            float unit = a.pixelsPerDp(density);
             float[] centers = (float[]) a.positions.get(geometry);
             float[] widths = (float[]) a.widths.get(geometry);
             if (compact) {
@@ -58,7 +58,8 @@ public final class GlassComposeHighlight {
 
     private static final class Access {
         final Field animation, count, positions, widths, padding, extra;
-        final Method indexValue, toPx;
+        final Method indexValue;
+        final Method[] conversions;
         Access(Object selection, Object geometry, Object density) throws ReflectiveOperationException {
             animation = selection.getClass().getField("b");
             indexValue = animation.getType().getMethod("e");
@@ -67,8 +68,36 @@ public final class GlassComposeHighlight {
             extra = geometry.getClass().getField("c");
             positions = geometry.getClass().getField("e");
             widths = geometry.getClass().getField("f");
-            Class<?> densityType = Class.forName("androidx.compose.ui.unit.c", false, density.getClass().getClassLoader());
-            toPx = densityType.getMethod("f1", float.class);
+            conversions = floatConversions(density.getClass());
+        }
+
+        // Density has two float conversions, dp to px and px to dp. X renames both per build,
+        // so take the larger result for 1, which is dp to px on any screen denser than mdpi.
+        float pixelsPerDp(Object density) throws ReflectiveOperationException {
+            float result = 0f;
+            for (Method conversion : conversions) {
+                result = Math.max(result, ((Number) conversion.invoke(density, 1f)).floatValue());
+            }
+            if (result <= 0f) throw new NoSuchMethodException("density conversion");
+            return result;
+        }
+
+        private static Method[] floatConversions(Class<?> type) {
+            java.util.List<Method> found = new java.util.ArrayList<>();
+            java.util.ArrayDeque<Class<?>> queue = new java.util.ArrayDeque<>();
+            for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+                java.util.Collections.addAll(queue, c.getInterfaces());
+            }
+            while (!queue.isEmpty()) {
+                Class<?> candidate = queue.removeFirst();
+                java.util.Collections.addAll(queue, candidate.getInterfaces());
+                if (!candidate.getName().startsWith("androidx.compose.ui.unit.")) continue;
+                for (Method method : candidate.getMethods()) {
+                    if (method.getReturnType() == float.class && method.getParameterTypes().length == 1
+                            && method.getParameterTypes()[0] == float.class) found.add(method);
+                }
+            }
+            return found.toArray(new Method[0]);
         }
     }
 }

@@ -22,7 +22,7 @@ private const val DRAW_SCOPE = "Landroidx/compose/ui/graphics/drawscope/d;"
 private const val COMPACT = "Lapp/morphe/extension/newx/timeline/CompactGlassPaint;"
 
 private const val OBJ = "Ljava/lang/Object;"
-private const val GLASS_PACKAGE = "Lcom/x/ui/common/glass/"
+internal const val GLASS_PACKAGE = "Lcom/x/ui/common/glass/"
 
 /** The indicator's draw lambda, identified by what it draws with rather than by its R8 name. */
 internal fun glassIndicatorDraw() = Fingerprint(
