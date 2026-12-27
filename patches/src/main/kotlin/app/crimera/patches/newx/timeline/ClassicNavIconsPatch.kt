@@ -28,8 +28,8 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 private const val OBJ = "Ljava/lang/Object;"
 private const val CHOICE = "Lcom/x/main/p0;"
-private const val TAB = "Lcom/x/navigation/cf;"
-private const val DATA = "Lcom/x/main/api/landing/l1;"
+private const val TAB = "Lcom/x/navigation/"
+private const val DATA = "Lcom/x/main/api/landing/"
 private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
 private const val HOST = "Lcom/x/main/e0;"
 private const val ICON_BRIDGE = "Lapp/morphe/extension/newx/misc/ClassicNavIcons;"
@@ -60,10 +60,17 @@ val classicNavigationIconsPatch = patch(
         val renderer = requireExactlyOne("NewX bottom navigation glyph context", Fingerprint(definingClass = HOST, name = "r",
             parameters = listOf("Z", CHOICE, DATA, TAB, "Ljava/lang/String;", COMPOSER, "I", "I"), returnType = "V").scopedMatchAll()).method
         val code = renderer.instructions
-        val outline = requireExactlyOne("NewX bottom navigation native outline mapper", code.indices.filter { index ->
+        // The tab-to-icon mappers move between classes per build. Stock calls the filled one
+        // first and the outline one second.
+        val mappers = code.indices.filter { index ->
             val ref = code[index].getReference<MethodReference>()
-            ref?.definingClass == "Lcom/x/main/f;" && ref.name == "f" && ref.returnType == COMPOSE_ICON_TYPE
-        })
+            ref != null && ref.returnType == COMPOSE_ICON_TYPE && ref.parameterTypes.size == 1 &&
+                ref.parameterTypes.single().startsWith(TAB)
+        }
+        if (mappers.size != 2 || mappers[1] - mappers[0] != 3) {
+            throw PatchException("NewX bottom navigation native icon mappers moved: ${mappers.size}")
+        }
+        val outline = mappers[1]
         val join = outline + 3
         val tint = code.getOrNull(join) as? TwoRegisterInstruction
         if (code.getOrNull(outline + 2) !is OffsetInstruction || tint?.opcode != Opcode.SHL_INT_LIT8 || tint.registerA != 5) {

@@ -29,8 +29,10 @@ private const val FOREGROUND = "android:colorForeground"
 private const val BACKGROUND = "windowSplashScreenBackground"
 private const val REVEAL_CONTROLLER = "Lcom/x/android/main/launchreveal/d;"
 private const val SPLASH_VIEW = "Landroid/window/SplashScreenView;"
-private const val REVEAL_DRAW = "Lcom/x/launchreveal/o;->i(${SPLASH_VIEW}IILkotlin/jvm/functions/Function1;)V"
-private const val REVEAL_DISMISS = "Lcom/x/launchreveal/o;->f(${SPLASH_VIEW}Lkotlin/jvm/functions/Function0;)V"
+// X renames these per build; the parameter shapes are stable.
+private const val REVEAL_OWNER = "Lcom/x/launchreveal/o;->"
+private const val REVEAL_DRAW = "(${SPLASH_VIEW}IILkotlin/jvm/functions/Function1;)V"
+private const val REVEAL_DISMISS = "(${SPLASH_VIEW}Lkotlin/jvm/functions/Function0;)V"
 private const val STOCK_APP_BACKGROUND_ID = 0x7f06001e
 
 /** Private dependency of the existing scheduled theme patch, not a separate Manager choice. */
@@ -64,8 +66,7 @@ internal val themedLaunchPreviewPatch = patch {
             ?: throw PatchException("X native stored schedule StateFlow call moved")
         if (initCode.getOrNull(convert + 1)?.opcode != Opcode.MOVE_RESULT_OBJECT ||
             firstStateWrite.registerCount != 2 ||
-            firstStateWrite.getReference<MethodReference>()?.toString() !=
-                "Lkotlinx/coroutines/flow/g3;->setValue(Ljava/lang/Object;)V"
+            !firstStateWrite.getReference<MethodReference>().isFlowCall("setValue", "(Ljava/lang/Object;)V")
         ) throw PatchException("X native stored schedule StateFlow signature moved")
         val initialState = firstStateWrite.registerD
         nativeInit.insertHook(convert + 3, excludedRegisters = listOf(initialState), relocateBranchTargets = false) {
@@ -85,8 +86,7 @@ internal val themedLaunchPreviewPatch = patch {
             setter.getOrNull(ret - 4)?.getReference<MethodReference>()?.toString() != "$NATIVE_MODE->getPrefValue()Ljava/lang/String;"
         ) throw PatchException("X native theme schedule storage contract moved")
         val stateWrite = requireExactlyOne("X native schedule StateFlow update", (0 until ret - 4).filter { i ->
-            setter[i].getReference<MethodReference>()?.toString() ==
-                "Lkotlinx/coroutines/flow/g3;->g(Ljava/lang/Object;Ljava/lang/Object;)Z"
+            setter[i].getReference<MethodReference>().isFlowCall("g", "(Ljava/lang/Object;Ljava/lang/Object;)Z")
         })
         // Schedule is now effective in the native flow. The enum is still in p1, before
         // the original preference conversion reuses its register for the string value.
@@ -143,6 +143,10 @@ internal val themedLaunchPreviewPatch = patch {
     }
 }
 
+private fun MethodReference?.isFlowCall(name: String, shape: String): Boolean =
+    this != null && definingClass.startsWith("Lkotlinx/coroutines/flow/") && this.name == name &&
+        toString().endsWith(shape)
+
 /** The platform preview is already themed. Only pass its colors into X's custom exit renderer. */
 private fun matchNativeRevealToSplashFill() {
     val callback = requireExactlyOne("NewX splash exit callback", Fingerprint(
@@ -151,10 +155,12 @@ private fun matchNativeRevealToSplashFill() {
     ).scopedMatchAll()).method
     val code = callback.instructions
     val reveal = requireExactlyOne("NewX custom splash reveal", code.indices.filter { i ->
-        code[i].opcode == Opcode.INVOKE_STATIC && code[i].getReference<MethodReference>()?.toString() == REVEAL_DRAW
+        code[i].opcode == Opcode.INVOKE_STATIC && code[i].getReference<MethodReference>()?.toString().orEmpty()
+            .let { it.startsWith(REVEAL_OWNER) && it.endsWith(REVEAL_DRAW) }
     })
     val dismiss = requireExactlyOne("NewX normal splash dismiss", code.indices.filter { i ->
-        code[i].opcode == Opcode.INVOKE_STATIC && code[i].getReference<MethodReference>()?.toString() == REVEAL_DISMISS
+        code[i].opcode == Opcode.INVOKE_STATIC && code[i].getReference<MethodReference>()?.toString().orEmpty()
+            .let { it.startsWith(REVEAL_OWNER) && it.endsWith(REVEAL_DISMISS) }
     })
     val call = code[reveal] as? FiveRegisterInstruction
         ?: throw PatchException("NewX splash reveal registers moved")

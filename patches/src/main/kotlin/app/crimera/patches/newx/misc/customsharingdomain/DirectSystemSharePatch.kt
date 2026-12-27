@@ -36,7 +36,8 @@ import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 
-private const val PRESENTER = "Lcom/x/inlineactionbar/k1;"
+// X renames the presenter each build; it is resolved from its share launcher field.
+private var PRESENTER = ""
 private const val MENU = "Lcom/x/share/api/b;"
 private const val POST = "Lcom/x/share/api/e;"
 private const val ITEM = "Lcom/x/share/api/i;"
@@ -46,10 +47,13 @@ private const val SHARER = "Lcom/x/share/impl/s;"
 private const val NATIVE_ARGS = "$ARGS-><init>($ITEM$SCRIBE)V"
 private const val NATIVE_SHARE = "$SHARER->b($ARGS)V"
 private const val MENU_ARGS = "$MENU-><init>($ITEM${SCRIBE}Lcom/x/share/api/a;Lcom/x/share/api/k;I)V"
-private const val STOCK_SHARER_FIELD = "$PRESENTER->p:Lcom/x/share/api/n;"
-private const val STOCK_SCRIBE_FIELD = "$PRESENTER->f:$SCRIBE"
-private const val STOCK_MENU_PROVIDER = "$PRESENTER->l:Lkotlin/jvm/functions/Function0;"
+private val STOCK_SHARER_FIELD get() = "$PRESENTER->p:Lcom/x/share/api/n;"
+private val STOCK_SCRIBE_FIELD get() = "$PRESENTER->f:$SCRIBE"
+private val STOCK_MENU_PROVIDER get() = "$PRESENTER->l:Lkotlin/jvm/functions/Function0;"
 private const val POST_ARGS = "$POST-><init>(Lcom/x/models/f6;Ljava/lang/String;Lcom/x/scribing/g;)V"
+
+// Model and scribing class names are reassigned per X build; owners and arity stay.
+private fun String.stableShape() = replace(Regex("Lcom/x/(models|scribing)/[a-z][0-9a-z]?;"), "L?;")
 
 @Suppress("unused")
 val newXDirectSystemSharePatch = patch(
@@ -59,7 +63,7 @@ val newXDirectSystemSharePatch = patch(
 ) {
     unsupportedOnMount(default = true)
     compatibleWith(COMPATIBILITY_NEW_X.excluding(
-        *COMPATIBILITY_NEW_X.targets.map { it.version }.filter { it != "12.53.0-prod.01" }.toTypedArray(),
+        *COMPATIBILITY_NEW_X.targets.map { it.version }.filter { it != "12.53.0-prod.01" && it != "12.54.3-prod.01" }.toTypedArray(),
     ))
     category("Experimental")
     val setting = newXToggle(
@@ -71,11 +75,18 @@ val newXDirectSystemSharePatch = patch(
     )
 
     execute {
-        val handler = requireExactlyOne("NewX 12.53 post action dispatcher", Fingerprint(
+        PRESENTER = requireExactlyOne("NewX post action presenter", Fingerprint(
+            definingClass = "Lcom/x/inlineactionbar/",
+            custom = { _, classDef ->
+                classDef.fields.any { it.name == "p" && it.type == "Lcom/x/share/api/n;" } &&
+                    classDef.fields.any { it.name == "f" && it.type == SCRIBE }
+            },
+        ).scopedMatchAll().distinctBy { it.originalClassDef.type }).originalClassDef.type
+        val handler = requireExactlyOne("NewX post action dispatcher", Fingerprint(
             definingClass = PRESENTER, name = "d", returnType = "V",
-            parameters = listOf(PRESENTER, "Lcom/x/inlineactionbar/p1;", "Lkotlinx/coroutines/i0;",
-                "Ljava/lang/String;", "Z", "Lcom/x/inlineactionbar/e;", "Landroidx/compose/runtime/p1;",
-                "Landroidx/compose/runtime/p1;", "Landroidx/compose/runtime/p1;", "Lcom/x/inlineactionbar/x0;"),
+            parameters = listOf(PRESENTER, "Lcom/x/inlineactionbar/", "Lkotlinx/coroutines/",
+                "Ljava/lang/String;", "Z", "Lcom/x/inlineactionbar/", "Landroidx/compose/runtime/",
+                "Landroidx/compose/runtime/", "Landroidx/compose/runtime/", "Lcom/x/inlineactionbar/"),
         ).scopedMatchAll())
         val method = handler.method
         val plan = resolveDirectSharePlan(method, handler.originalClassDef)
@@ -115,7 +126,7 @@ private data class DirectSharePlan(val index: Int, val scribe: Int)
 private fun resolveDirectSharePlan(method: MutableMethod, owner: ClassDef): DirectSharePlan {
     val body = method.instructions
     fun calls(signature: String) = body.indices.filter {
-        body[it].getReference<MethodReference>()?.toString() == signature
+        body[it].getReference<MethodReference>()?.toString()?.stableShape() == signature.stableShape()
     }
     val menu = requireExactlyOne("NewX stock post menu payload", calls(MENU_ARGS))
     val nativeArgs = requireExactlyOne("NewX stock system sharing payload", calls(NATIVE_ARGS))
@@ -125,8 +136,8 @@ private fun resolveDirectSharePlan(method: MutableMethod, owner: ClassDef): Dire
     })
     val post = requireExactlyOne("NewX validated post share item", calls(POST_ARGS).filter { it in (menuStart + 1) until menu })
     val gate = requireExactlyOne("NewX post permission check", (0 until menuStart).filter {
-        body[it].getReference<MethodReference>()?.toString() ==
-            "Lcom/x/subsystem/limitedactions/b;->a(Lcom/x/models/q6;Lcom/x/models/y5;)Lcom/x/models/limitedactions/c;"
+        body[it].getReference<MethodReference>()?.toString()?.stableShape() ==
+            "Lcom/x/subsystem/limitedactions/b;->a(Lcom/x/models/q6;Lcom/x/models/y5;)Lcom/x/models/limitedactions/c;".stableShape()
     })
     val original = body[post + 1] as? TwoRegisterInstruction
     if (!(gate < menuStart && post < menu && menu < nativeArgs && nativeArgs < nativeShare) ||
