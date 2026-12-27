@@ -1,7 +1,7 @@
 {
-  "version": "3.13.0-dev.4-ui.64",
-  "created_at": "2026-12-27T23:33:37Z",
-  "description": "Show more posts on Home now keeps your place: the new posts load above where you were. There is also a new setting, off by default, that opens these automatically.",
-  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.13.0-dev.4-ui.64/patches-3.13.0-dev.4-ui.64.mpp",
-  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.13.0-dev.4-ui.64"
+  "version": "3.13.0-dev.4-ui.65",
+  "created_at": "2026-12-27T23:57:25Z",
+  "description": "Diagonal swipes no longer open the side menu. A nearly flat swipe or your profile picture still does, and there is a setting to turn this off.",
+  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.13.0-dev.4-ui.65/patches-3.13.0-dev.4-ui.65.mpp",
+  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.13.0-dev.4-ui.65"
 }
