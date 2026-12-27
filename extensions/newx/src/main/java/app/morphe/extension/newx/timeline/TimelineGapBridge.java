@@ -22,7 +22,6 @@ import kotlin.jvm.functions.Function1;
 /** Exact host bindings for the inline Home Gap, not the floating new-posts control. */
 public final class TimelineGapBridge {
     private static final String SETTING = "newx.timeline.auto_open_post_gaps";
-    private static final String REPO = "com.x.repositories.urt.f0";
     private static final long ANCHOR_TIMEOUT_MS = 20_000;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final WeakHashMap<Object, Home> HOMES = new WeakHashMap<>();
@@ -36,8 +35,21 @@ public final class TimelineGapBridge {
 
     private TimelineGapBridge() {}
 
+    /** Host names X changes per build, set by the patch. The order matches {@link Names}. */
+    private static String hostNames() {
+        return "";
+    }
+
+    private static final class Names {
+        static final String[] ALL = hostNames().split("\\|");
+        static final String CONTENT = at(0), REPO = at(1), ROW = at(2), SINK = at(3), PRESENTER = at(4),
+                KEY = at(5), EVENT = at(6), STATE = at(7), DRAW = at(8), DRAW_WITH_CONTENT = at(9),
+                ATTACHED = at(10), MANAGER = at(11), ACTIVE = at(12), CLOSING = at(13);
+        private static String at(int index) { return index < ALL.length ? ALL[index] : ""; }
+    }
+
     public static void bind(Object state, Object content, Object composer) {
-        if (!main() || content == null || !named(content, "com.x.urt.ui.s1")) return;
+        if (!main() || content == null || !named(content, Names.CONTENT)) return;
         try {
             Access a = access(composer);
             String kind = enumName(a.kind.get(content));
@@ -75,7 +87,7 @@ public final class TimelineGapBridge {
         if (!main() || access == null) return;
         origin = null;
         try {
-            if (named(repo, REPO)) origin = new Origin(new WeakReference<>(repo), new WeakReference<>(event), access.eventModel.get(event));
+            if (named(repo, Names.REPO)) origin = new Origin(new WeakReference<>(repo), new WeakReference<>(event), access.eventModel.get(event));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             // The original repo receives the event even if it cannot be witnessed.
         }
@@ -175,6 +187,7 @@ public final class TimelineGapBridge {
             if (SystemClock.uptimeMillis() - anchor.time >= ANCHOR_TIMEOUT_MS || !live(home.view.get()) || !a.idle(state)
                     || anchor.repo.get() == null || a.closed(anchor.repo.get())) { home.pending = null; return; }
             if (!anchor.matches(a.pose(state))) { home.pending = null; return; }
+            a.providerMembers(provider);
             final int count = (int) a.count.invoke(provider);
             final int above = a.locate(provider, anchor.above, count);
             final int below = a.locate(provider, anchor.below, count);
@@ -265,7 +278,7 @@ public final class TimelineGapBridge {
 
         @Override public Object invoke(Object scope) {
             try {
-                a.drawContent.invoke(scope);
+                a.drawContent(scope);
             } catch (InvocationTargetException e) {
                 Throwable t = e.getCause();
                 if (t instanceof Error error) throw error;
@@ -329,61 +342,79 @@ public final class TimelineGapBridge {
     }
 
     private static Access access(Object composer) throws ReflectiveOperationException {
-        if (access == null) access = new Access(composer.getClass().getClassLoader());
+        if (access == null) access = new Access(composer.getClass());
         return access;
     }
 
     private static final class Access {
         final Field kind, timelineItems, cursor, loading, sink, sinkPresenter, presenterCursor, presenterRepo, eventModel;
         final Field cursorId, cursorOrder, cursorModule, cursorValue, cursorKind, rowKeyId, rowKeyOrder;
-        final Field activeLoad, closing, manager, position, pendingDelta, positionKey, offset, rows, start, end, reverse, orientation;
-        final Method consume, onPlaced, drawWithContent, drawContent, attached, inWindow, index, key, extent;
-        final Method measure, scrolling, count, keyAt, cachedIndex, setPosition;
+        final Field activeLoad, closing, manager, position, pendingDelta, positionKey, rows, start, end, reverse, orientation;
+        final Method consume, onPlaced, drawWithContent, attached, inWindow;
+        private Method drawContent, index, key, extent;
+        private Field offset;
+        final Method measure, scrolling, setPosition;
+        private Method count, keyAt, cachedIndex;
         final Field top, left, right, bottom;
         final Class<?> cursorType, event;
         final Object viewLocal;
 
-        Access(ClassLoader l) throws ReflectiveOperationException {
-            Class<?> composer = load(l, "androidx.compose.runtime.r0");
-            consume = composer.getMethod("m", load(l, "androidx.compose.runtime.k2"));
+        Access(Class<?> composerType) throws ReflectiveOperationException {
+            ClassLoader l = composerType.getClassLoader();
             viewLocal = load(l, "androidx.compose.ui.platform.AndroidCompositionLocals_androidKt").getField("f").get(null);
-            Class<?> content = load(l, "com.x.urt.ui.s1");
+            Method consumer = null;
+            for (Method method : composerType.getMethods()) {
+                if (method.getName().equals("m") && method.getParameterTypes().length == 1
+                        && method.getParameterTypes()[0].isInstance(viewLocal)) consumer = method;
+            }
+            if (consumer == null) throw new NoSuchMethodException("Composer.m");
+            consume = consumer;
+            Class<?> content = load(l, Names.CONTENT);
             kind = content.getField("g"); timelineItems = content.getField("d");
-            Class<?> cursorRow = load(l, "com.x.urt.items.cursor.g");
+            Class<?> cursorRow = load(l, Names.ROW);
             cursor = cursorRow.getField("a"); loading = cursorRow.getField("b"); sink = cursorRow.getField("d");
-            sinkPresenter = load(l, "com.x.postdetail.e0").getField("b");
-            Class<?> presenter = load(l, "com.x.urt.items.cursor.f");
+            sinkPresenter = load(l, Names.SINK).getField("b");
+            Class<?> presenter = load(l, Names.PRESENTER);
             presenterCursor = presenter.getField("b"); presenterRepo = presenter.getField("c");
             cursorType = cursor.getType();
             cursorId = cursorType.getField("c"); cursorOrder = cursorType.getField("b"); cursorModule = cursorType.getField("d");
             cursorValue = cursorType.getField("f"); cursorKind = cursorType.getField("g");
-            Class<?> keyClass = load(l, "com.x.urt.ui.b2");
+            Class<?> keyClass = load(l, Names.KEY);
             rowKeyId = keyClass.getField("a"); rowKeyOrder = keyClass.getField("b");
-            event = load(l, "com.x.urt.items.cursor.a");
+            event = load(l, Names.EVENT);
             eventModel = event.getField("a");
-            manager = load(l, REPO).getField("U");
-            activeLoad = manager.getType().getField("b"); closing = manager.getType().getField("d");
+            manager = load(l, Names.REPO).getField(Names.MANAGER);
+            activeLoad = manager.getType().getField(Names.ACTIVE); closing = manager.getType().getField(Names.CLOSING);
             Class<?> modifier = load(l, "androidx.compose.ui.Modifier");
             Class<?> layout = load(l, "androidx.compose.ui.layout.n"), coords = load(l, "androidx.compose.ui.layout.h0");
             onPlaced = layout.getMethod("t", modifier, Function1.class);
-            attached = coords.getMethod("K"); inWindow = layout.getMethod("g", coords, boolean.class);
+            attached = coords.getMethod(Names.ATTACHED); inWindow = layout.getMethod("g", coords, boolean.class);
             Class<?> bounds = inWindow.getReturnType();
             left = bounds.getField("a"); top = bounds.getField("b"); right = bounds.getField("c"); bottom = bounds.getField("d");
-            drawWithContent = load(l, "androidx.compose.ui.draw.j").getMethod("f", modifier, Function1.class);
-            drawContent = load(l, "androidx.compose.ui.node.k0").getMethod("a");
-            Class<?> state = load(l, "androidx.compose.foundation.lazy.o0");
+            drawWithContent = load(l, Names.DRAW).getMethod(Names.DRAW_WITH_CONTENT, modifier, Function1.class);
+            Class<?> state = load(l, Names.STATE);
             measure = state.getMethod("h"); scrolling = state.getMethod("a"); pendingDelta = state.getField("h");
             position = state.getField("e"); positionKey = position.getType().getField("e");
             setPosition = position.getType().getMethod("a", int.class, int.class);
             Class<?> result = measure.getReturnType();
             rows = result.getField("n"); start = result.getField("o"); end = result.getField("p");
             reverse = result.getField("r"); orientation = result.getField("s");
-            Class<?> rowType = load(l, "androidx.compose.foundation.lazy.y");
-            index = rowType.getMethod("getIndex"); key = rowType.getMethod("getKey");
-            offset = rowType.getField("p"); extent = rowType.getMethod("a");
-            Class<?> provider = load(l, "androidx.compose.foundation.lazy.r");
-            count = provider.getMethod("a"); keyAt = provider.getMethod("d", int.class);
-            cachedIndex = provider.getMethod("c", Object.class);
+        }
+        // The measured row, list provider and draw scope classes come from the live objects.
+        void drawContent(Object scope) throws ReflectiveOperationException {
+            if (drawContent == null) drawContent = scope.getClass().getMethod("a");
+            drawContent.invoke(scope);
+        }
+        private void rowMembers(Class<?> type) throws ReflectiveOperationException {
+            if (index != null && index.getDeclaringClass().isAssignableFrom(type)) return;
+            index = type.getMethod("getIndex"); key = type.getMethod("getKey");
+            offset = type.getField("p"); extent = type.getMethod("a");
+        }
+        private void providerMembers(Object provider) throws ReflectiveOperationException {
+            if (count != null && count.getDeclaringClass().isInstance(provider)) return;
+            Class<?> type = provider.getClass();
+            count = type.getMethod("a"); keyAt = type.getMethod("d", int.class);
+            cachedIndex = type.getMethod("c", Object.class);
         }
         static Class<?> load(ClassLoader l, String name) throws ReflectiveOperationException { return Class.forName(name, false, l); }
         Object localView(Object composer) throws ReflectiveOperationException { return consume.invoke(composer, viewLocal); }
@@ -394,11 +425,11 @@ public final class TimelineGapBridge {
         boolean busy(Object repo) throws ReflectiveOperationException { return !((Collection<?>) activeLoad.get(manager.get(repo))).isEmpty(); }
         Binding binding(Object model, Object callback) throws ReflectiveOperationException {
             Gap gap = gap(model);
-            if (gap == null || !named(callback, "com.x.postdetail.e0")) return null;
+            if (gap == null || !named(callback, Names.SINK)) return null;
             Object presenter = sinkPresenter.get(callback);
-            if (!named(presenter, "com.x.urt.items.cursor.f") || !gap.equals(gap(presenterCursor.get(presenter)))) return null;
+            if (!named(presenter, Names.PRESENTER) || !gap.equals(gap(presenterCursor.get(presenter)))) return null;
             Object repo = presenterRepo.get(presenter);
-            return named(repo, REPO) ? new Binding(model, callback, repo, gap) : null;
+            return named(repo, Names.REPO) ? new Binding(model, callback, repo, gap) : null;
         }
         Gap gap(Object model) throws ReflectiveOperationException {
             if (!cursorType.isInstance(model) || !"Gap".equals(enumName(cursorKind.get(model))) || cursorModule.get(model) != null) return null;
@@ -415,6 +446,7 @@ public final class TimelineGapBridge {
             if (measured.isEmpty() || measured.size() > 128) return null;
             var view = new java.util.ArrayList<Row>(measured.size());
             for (Object r : measured) {
+                rowMembers(r.getClass());
                 Object k = key.invoke(r);
                 String id = id(k);
                 if (id != null) view.add(new Row((int) index.invoke(r), k, id, rowKeyOrder.getLong(k),
@@ -423,6 +455,7 @@ public final class TimelineGapBridge {
             return new Pose(view, start.getInt(result), end.getInt(result));
         }
         int locate(Object provider, Row witness, int size) throws ReflectiveOperationException {
+            providerMembers(provider);
             int hit = (int) cachedIndex.invoke(provider, witness.key);
             if (hit >= 0 && hit < size && Objects.equals(keyAt.invoke(provider, hit), witness.key)) return hit;
             final int first = Math.max(0, witness.index - 24), end = Math.min(size, witness.index + 129);
