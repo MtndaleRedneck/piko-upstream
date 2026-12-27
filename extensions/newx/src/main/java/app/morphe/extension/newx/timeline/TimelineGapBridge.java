@@ -1,0 +1,433 @@
+package app.morphe.extension.newx.timeline;
+
+import android.graphics.Rect;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.View;
+
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.util.Collection;
+import java.util.List;
+import java.util.Objects;
+import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import app.morphe.extension.crimera.settings.SettingsRegistry;
+import kotlin.jvm.functions.Function1;
+
+/** Exact host bindings for the inline Home Gap, not the floating new-posts control. */
+public final class TimelineGapBridge {
+    private static final String SETTING = "newx.timeline.auto_open_post_gaps";
+    private static final String REPO = "com.x.repositories.urt.f0";
+    private static final long ANCHOR_TIMEOUT_MS = 20_000;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final WeakHashMap<Object, Home> HOMES = new WeakHashMap<>();
+    private static final WeakHashMap<Object, AutoGapPolicy> ATTEMPTS = new WeakHashMap<>();
+    private static final AutoGapPolicy RATE = new AutoGapPolicy();
+    private static Access access;
+    private static boolean queued;
+    // nativeOrigin and beforeLoad run next to each other in the same stock call.
+    private static Origin origin;
+    private static final AutoGapPolicy.Flight FLIGHT = new AutoGapPolicy.Flight();
+
+    private TimelineGapBridge() {}
+
+    public static void bind(Object state, Object content, Object composer) {
+        if (!main() || content == null || !named(content, "com.x.urt.ui.s1")) return;
+        try {
+            Access a = access(composer);
+            String kind = enumName(a.kind.get(content));
+            if (!"FOR_YOU".equals(kind) && !"FOLLOWING".equals(kind) && !"RANKED_FOLLOWING".equals(kind)) {
+                HOMES.remove(state);
+                return;
+            }
+            Object local = a.localView(composer);
+            if (!(local instanceof View view)) { HOMES.remove(state); return; }
+            Home current = HOMES.get(state);
+            if (current == null || current.view.get() != view || !kind.equals(current.kind)) {
+                HOMES.put(state, current = new Home(view, kind));
+            }
+            current.items = (List<?>) a.timelineItems.get(content);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            HOMES.remove(state);
+        }
+    }
+
+    public static void noteClick(Object sink, Object event) {
+        if (!main() || access == null) return;
+        try {
+            Access a = access;
+            Binding binding = a.binding(a.eventModel.get(event), sink);
+            if (binding != null) {
+                ATTEMPTS.computeIfAbsent(binding.repo, ignored -> new AutoGapPolicy()).nativeClick(event);
+                arm(binding, event, null);
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            // Do not interfere with the native click.
+        }
+    }
+
+    public static void nativeOrigin(Object repo, Object event) {
+        if (!main() || access == null) return;
+        origin = null;
+        try {
+            if (named(repo, REPO)) origin = new Origin(new WeakReference<>(repo), new WeakReference<>(event), access.eventModel.get(event));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            // The original repo receives the event even if it cannot be witnessed.
+        }
+    }
+
+    public static Object withDraw(Object row, Object original, Object composer) {
+        if (!main() || original == null) return null;
+        try {
+            if (!enabled()) return null;
+            Access a = access(composer);
+            Binding binding = a.binding(a.cursor.get(row), a.sink.get(row));
+            if (binding == null || a.loading.getBoolean(row) || !(a.localView(composer) instanceof View view)) return null;
+            RowDraw draw = new RowDraw(a, new WeakReference<>(view), row, binding);
+            Object placed = a.onPlaced.invoke(null, original, (Function1<Object, Object>) draw::placed);
+            return a.drawWithContent.invoke(null, placed, draw);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            return null;
+        }
+    }
+
+    private static Selection select(Binding binding, View view) throws ReflectiveOperationException {
+        if (binding == null) return null;
+        Selection result = null;
+        for (var entry : HOMES.entrySet()) {
+            Home home = entry.getValue();
+            if (!home.contains(binding.model)) continue;
+            View local = home.view.get();
+            if (!live(local) || (view != null && local != view)) continue;
+            Pose pose = access.pose(entry.getKey());
+            Row match = pose == null ? null : pose.visible(binding.gap);
+            if (match == null) continue;
+            if (result != null) return null;
+            result = new Selection(entry.getKey(), home, pose, match);
+        }
+        return result;
+    }
+
+    private static void arm(Binding binding, Object event, View view) throws ReflectiveOperationException {
+        Selection target = select(binding, view);
+        if (target == null || access.closed(binding.repo)) return;
+        Row above = target.pose.at(target.gap.index - 1);
+        Row below = target.pose.at(target.gap.index + 1);
+        if (above == null || below == null || !above.post || !below.post || !target.pose.isVisible(below)) return;
+        // Capture at the input, before stock can replace the button with a spinner.
+        target.home.clicked = new Anchor(new WeakReference<>(binding.repo), new WeakReference<>(event), binding.gap, above, target.gap, below,
+                target.pose.start, target.pose.end, SystemClock.uptimeMillis());
+    }
+
+    public static void beforeLoad(Object repo, Object requestType, Object cursor) {
+        if (!main() || access == null) return;
+        Origin prior = origin;
+        origin = null;
+        try {
+            Access a = access;
+            Gap gap = "GAP".equals(enumName(requestType)) ? a.gap(cursor) : null;
+            Object event = gap != null && prior != null && prior.repo.get() == repo && prior.model == cursor ? prior.event.get() : null;
+            if (event != null) {
+                FLIGHT.stockStarted(repo, event);
+                AutoGapPolicy policy = ATTEMPTS.get(repo);
+                if (policy != null) policy.nativeStarted(event);
+            }
+            Home target = null;
+            Anchor request = null;
+            for (var entry : HOMES.entrySet()) {
+                Object state = entry.getKey();
+                Home home = entry.getValue();
+                if (!live(home.view.get())) { home.pending = null; home.clicked = null; continue; }
+                if (home.pending != null && home.pending.repo.get() == repo) home.pending = null;
+                Anchor click = home.clicked;
+                if (event == null || click == null || click.event.get() != event || click.repo.get() != repo || !gap.equals(click.gap)
+                        || SystemClock.uptimeMillis() - click.time >= 1_500) continue;
+                home.clicked = null;
+                if (!a.idle(state) || a.closed(repo) || !click.matches(a.pose(state))) continue;
+                if (target != null) return;
+                target = home;
+                request = click;
+            }
+            if (target != null) target.pending = request;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            // The original request always runs, even on a host binding mismatch.
+        }
+    }
+
+    public static void cancelAnchor(Object state) {
+        if (!main()) return;
+        Home h = HOMES.get(state);
+        if (h != null) { h.pending = null; h.clicked = null; }
+    }
+
+    public static void beforeMeasure(Object state, Object provider) {
+        if (!main()) return;
+        Home home = HOMES.get(state);
+        if (home == null || home.pending == null || access == null) return;
+        Anchor anchor = home.pending;
+        try {
+            Access a = access;
+            if (SystemClock.uptimeMillis() - anchor.time >= ANCHOR_TIMEOUT_MS || !live(home.view.get()) || !a.idle(state)
+                    || anchor.repo.get() == null || a.closed(anchor.repo.get())) { home.pending = null; return; }
+            if (!anchor.matches(a.pose(state))) { home.pending = null; return; }
+            final int count = (int) a.count.invoke(provider);
+            final int above = a.locate(provider, anchor.above, count);
+            final int below = a.locate(provider, anchor.below, count);
+            final int distance = below - above;
+            if (above < 0 || below <= above || distance > 128) { home.pending = null; return; }
+            boolean newPost = false, stillHasGap = false;
+            for (int i = above + 1; i < below; i++) {
+                Object key = a.keyAt.invoke(provider, i);
+                String id = a.id(key);
+                if (id == null) { home.pending = null; return; }
+                if (id.equals(anchor.gap.id)) stillHasGap = true;
+                if (postId(id)) newPost = true;
+            }
+            if (newPost) {
+                home.pending = null;
+                Object pos = a.position.get(state);
+                // Native pre-measure backfills predecessors for negative offsets,
+                // then normalizes its recorded layout offset before committing.
+                a.setPosition.invoke(pos, below, -anchor.below.offset);
+                a.positionKey.set(pos, anchor.below.key);
+            } else if (!stillHasGap) home.pending = null;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            home.pending = null;
+        }
+    }
+
+    private static boolean main() { return Looper.myLooper() == Looper.getMainLooper(); }
+    private static boolean enabled() { return SettingsRegistry.getBooleanOrDefault(SETTING, false); }
+    private static boolean named(Object obj, String type) { return obj != null && obj.getClass().getName().equals(type); }
+    private static String enumName(Object obj) { return obj instanceof Enum<?> e ? e.name() : ""; }
+    private static boolean postId(String id) { return id != null && id.startsWith("tweet-"); }
+    private static boolean live(View v) {
+        return v != null && v.isAttachedToWindow() && v.isShown() && v.getWindowVisibility() == View.VISIBLE && v.hasWindowFocus();
+    }
+
+    private record Gap(String id, long order, String cursor) {}
+    private record Binding(Object model, Object sink, Object repo, Gap gap) {}
+    private record Origin(WeakReference<Object> repo, WeakReference<Object> event, Object model) {}
+    private record Row(int index, Object key, String id, long order, int offset, int height, boolean post) {}
+    private record Anchor(WeakReference<Object> repo, WeakReference<Object> event, Gap gap, Row above, Row originalGap, Row below,
+                          int start, int end, long time) {
+        boolean matches(Pose current) {
+            Row now = current == null ? null : current.visible(gap);
+            if (now == null || current.start != start || current.end != end || !above.equals(current.at(now.index - 1))) return false;
+            Row lower = current.at(now.index + 1);
+            // Loading may resize the cursor but may not move the upper witness,
+            // change the lower post, or move it independently of the cursor.
+            return lower != null && below.index == lower.index && below.key.equals(lower.key) && below.height == lower.height
+                    && GapAnchorGeometry.unchangedOutsideGap(originalGap.offset, originalGap.height,
+                            now.offset, now.height, below.offset, lower.offset);
+        }
+    }
+    private record Selection(Object state, Home home, Pose pose, Row gap) {}
+    private record Pose(List<Row> rows, int start, int end) {
+        boolean isVisible(Row row) { return row.height > 0 && row.offset < end && (long) row.offset + row.height > start; }
+        Row at(int index) {
+            for (Row row : rows) if (row.index == index) return row;
+            return null;
+        }
+        Row visible(Gap gap) {
+            for (Row row : rows) if (gap.id.equals(row.id) && row.order == gap.order && isVisible(row)) return row;
+            return null;
+        }
+    }
+    private static final class Home {
+        final WeakReference<View> view;
+        final String kind;
+        Anchor clicked;
+        Anchor pending;
+        List<?> items;
+        Home(View view, String kind) { this.view = new WeakReference<>(view); this.kind = kind; }
+        boolean contains(Object model) {
+            if (items != null) for (Object item : items) if (item == model) return true;
+            return false;
+        }
+    }
+
+    private static final class RowDraw implements Function1<Object, Object> {
+        final Access a;
+        final WeakReference<View> view;
+        final Object row;
+        final Binding binding;
+        Object coordinates;
+        RowDraw(Access a, WeakReference<View> view, Object row, Binding binding) {
+            this.a = a; this.view = view; this.row = row; this.binding = binding;
+        }
+        Object placed(Object coords) { coordinates = coords; return null; }
+
+        @Override public Object invoke(Object scope) {
+            try {
+                a.drawContent.invoke(scope);
+            } catch (InvocationTargetException e) {
+                Throwable t = e.getCause();
+                if (t instanceof Error error) throw error;
+                if (t instanceof RuntimeException ex) throw ex;
+                throw new IllegalStateException(t);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Missing native draw continuation", e);
+            }
+            if (!main() || queued) return null;
+            try {
+                if (eligible()) {
+                    queued = MAIN.post(this::request);
+                }
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+                // A decode or liveness mismatch never triggers a request.
+            }
+            return null;
+        }
+        private boolean eligible() throws ReflectiveOperationException {
+            View v = view.get();
+            if (!enabled() || !live(v) || a.loading.getBoolean(row) || !clipVisible(v) || a.closed(binding.repo)) return false;
+            AutoGapPolicy seen = ATTEMPTS.get(binding.repo);
+            if (seen != null && (seen.hasNativeClick() || !seen.canMark(binding.gap.id))) return false;
+            if (!RATE.canSend(SystemClock.elapsedRealtime()) || select(binding, v) == null) return false;
+            Object previous = FLIGHT.owner();
+            return FLIGHT.available(previous != null && a.busy(previous)) && !a.busy(binding.repo);
+        }
+        private boolean clipVisible(View v) throws ReflectiveOperationException {
+            if (coordinates == null || !Boolean.TRUE.equals(a.attached.invoke(coordinates))) return false;
+            Object bounds = a.inWindow.invoke(null, coordinates, true);
+            float x = a.left.getFloat(bounds), y = a.top.getFloat(bounds);
+            float r = a.right.getFloat(bounds), b = a.bottom.getFloat(bounds);
+            if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(r) || !Float.isFinite(b) || r <= x || b <= y) return false;
+            Rect frame = new Rect();
+            v.getWindowVisibleDisplayFrame(frame);
+            int[] window = new int[2], screen = new int[2];
+            v.getLocationInWindow(window);
+            v.getLocationOnScreen(screen);
+            int dx = screen[0] - window[0], dy = screen[1] - window[1];
+            return x + dx < frame.right && r + dx > frame.left && y + dy < frame.bottom && b + dy > frame.top;
+        }
+        @SuppressWarnings("unchecked")
+        private void request() {
+            queued = false;
+            try {
+                if (!eligible()) return;
+                long now = SystemClock.elapsedRealtime();
+                AutoGapPolicy seen = ATTEMPTS.computeIfAbsent(binding.repo, ignored -> new AutoGapPolicy());
+                if (!seen.canMark(binding.gap.id) || !RATE.canSend(now)) return;
+                Object event = a.event.getConstructor(a.cursorType).newInstance(binding.model);
+                arm(binding, event, view.get());
+                seen.mark(binding.gap.id);
+                RATE.sent(now);
+                FLIGHT.reserve(binding.repo, event);
+                ((Function1<Object, Object>) binding.sink).invoke(event);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+                // Never cancel a possibly queued native coroutine. The weak
+                // ticket stays in flight while that exact event can still run.
+            }
+        }
+    }
+
+    private static Access access(Object composer) throws ReflectiveOperationException {
+        if (access == null) access = new Access(composer.getClass().getClassLoader());
+        return access;
+    }
+
+    private static final class Access {
+        final Field kind, timelineItems, cursor, loading, sink, sinkPresenter, presenterCursor, presenterRepo, eventModel;
+        final Field cursorId, cursorOrder, cursorModule, cursorValue, cursorKind, rowKeyId, rowKeyOrder;
+        final Field activeLoad, closing, manager, position, pendingDelta, positionKey, offset, rows, start, end, reverse, orientation;
+        final Method consume, onPlaced, drawWithContent, drawContent, attached, inWindow, index, key, extent;
+        final Method measure, scrolling, count, keyAt, cachedIndex, setPosition;
+        final Field top, left, right, bottom;
+        final Class<?> cursorType, event;
+        final Object viewLocal;
+
+        Access(ClassLoader l) throws ReflectiveOperationException {
+            Class<?> composer = load(l, "androidx.compose.runtime.r0");
+            consume = composer.getMethod("m", load(l, "androidx.compose.runtime.k2"));
+            viewLocal = load(l, "androidx.compose.ui.platform.AndroidCompositionLocals_androidKt").getField("f").get(null);
+            Class<?> content = load(l, "com.x.urt.ui.s1");
+            kind = content.getField("g"); timelineItems = content.getField("d");
+            Class<?> cursorRow = load(l, "com.x.urt.items.cursor.g");
+            cursor = cursorRow.getField("a"); loading = cursorRow.getField("b"); sink = cursorRow.getField("d");
+            sinkPresenter = load(l, "com.x.postdetail.e0").getField("b");
+            Class<?> presenter = load(l, "com.x.urt.items.cursor.f");
+            presenterCursor = presenter.getField("b"); presenterRepo = presenter.getField("c");
+            cursorType = cursor.getType();
+            cursorId = cursorType.getField("c"); cursorOrder = cursorType.getField("b"); cursorModule = cursorType.getField("d");
+            cursorValue = cursorType.getField("f"); cursorKind = cursorType.getField("g");
+            Class<?> keyClass = load(l, "com.x.urt.ui.b2");
+            rowKeyId = keyClass.getField("a"); rowKeyOrder = keyClass.getField("b");
+            event = load(l, "com.x.urt.items.cursor.a");
+            eventModel = event.getField("a");
+            manager = load(l, REPO).getField("U");
+            activeLoad = manager.getType().getField("b"); closing = manager.getType().getField("d");
+            Class<?> modifier = load(l, "androidx.compose.ui.Modifier");
+            Class<?> layout = load(l, "androidx.compose.ui.layout.n"), coords = load(l, "androidx.compose.ui.layout.h0");
+            onPlaced = layout.getMethod("t", modifier, Function1.class);
+            attached = coords.getMethod("K"); inWindow = layout.getMethod("g", coords, boolean.class);
+            Class<?> bounds = inWindow.getReturnType();
+            left = bounds.getField("a"); top = bounds.getField("b"); right = bounds.getField("c"); bottom = bounds.getField("d");
+            drawWithContent = load(l, "androidx.compose.ui.draw.j").getMethod("f", modifier, Function1.class);
+            drawContent = load(l, "androidx.compose.ui.node.k0").getMethod("a");
+            Class<?> state = load(l, "androidx.compose.foundation.lazy.o0");
+            measure = state.getMethod("h"); scrolling = state.getMethod("a"); pendingDelta = state.getField("h");
+            position = state.getField("e"); positionKey = position.getType().getField("e");
+            setPosition = position.getType().getMethod("a", int.class, int.class);
+            Class<?> result = measure.getReturnType();
+            rows = result.getField("n"); start = result.getField("o"); end = result.getField("p");
+            reverse = result.getField("r"); orientation = result.getField("s");
+            Class<?> rowType = load(l, "androidx.compose.foundation.lazy.y");
+            index = rowType.getMethod("getIndex"); key = rowType.getMethod("getKey");
+            offset = rowType.getField("p"); extent = rowType.getMethod("a");
+            Class<?> provider = load(l, "androidx.compose.foundation.lazy.r");
+            count = provider.getMethod("a"); keyAt = provider.getMethod("d", int.class);
+            cachedIndex = provider.getMethod("c", Object.class);
+        }
+        static Class<?> load(ClassLoader l, String name) throws ReflectiveOperationException { return Class.forName(name, false, l); }
+        Object localView(Object composer) throws ReflectiveOperationException { return consume.invoke(composer, viewLocal); }
+        boolean idle(Object state) throws ReflectiveOperationException {
+            return !Boolean.TRUE.equals(scrolling.invoke(state)) && pendingDelta.getFloat(state) == 0f;
+        }
+        boolean closed(Object repo) throws ReflectiveOperationException { return ((AtomicBoolean) closing.get(manager.get(repo))).get(); }
+        boolean busy(Object repo) throws ReflectiveOperationException { return !((Collection<?>) activeLoad.get(manager.get(repo))).isEmpty(); }
+        Binding binding(Object model, Object callback) throws ReflectiveOperationException {
+            Gap gap = gap(model);
+            if (gap == null || !named(callback, "com.x.postdetail.e0")) return null;
+            Object presenter = sinkPresenter.get(callback);
+            if (!named(presenter, "com.x.urt.items.cursor.f") || !gap.equals(gap(presenterCursor.get(presenter)))) return null;
+            Object repo = presenterRepo.get(presenter);
+            return named(repo, REPO) ? new Binding(model, callback, repo, gap) : null;
+        }
+        Gap gap(Object model) throws ReflectiveOperationException {
+            if (!cursorType.isInstance(model) || !"Gap".equals(enumName(cursorKind.get(model))) || cursorModule.get(model) != null) return null;
+            String id = (String) cursorId.get(model), value = (String) cursorValue.get(model);
+            return id == null || id.isEmpty() || value == null || value.isEmpty() ? null : new Gap(id, cursorOrder.getLong(model), value);
+        }
+        String id(Object key) throws ReflectiveOperationException {
+            return rowKeyId.getDeclaringClass().isInstance(key) ? (String) rowKeyId.get(key) : null;
+        }
+        Pose pose(Object state) throws ReflectiveOperationException {
+            Object result = measure.invoke(state);
+            if (result == null || reverse.getBoolean(result) || !"Vertical".equals(enumName(orientation.get(result)))) return null;
+            var measured = (List<?>) rows.get(result);
+            if (measured.isEmpty() || measured.size() > 128) return null;
+            var view = new java.util.ArrayList<Row>(measured.size());
+            for (Object r : measured) {
+                Object k = key.invoke(r);
+                String id = id(k);
+                if (id != null) view.add(new Row((int) index.invoke(r), k, id, rowKeyOrder.getLong(k),
+                        offset.getInt(r), (int) extent.invoke(r), postId(id)));
+            }
+            return new Pose(view, start.getInt(result), end.getInt(result));
+        }
+        int locate(Object provider, Row witness, int size) throws ReflectiveOperationException {
+            int hit = (int) cachedIndex.invoke(provider, witness.key);
+            if (hit >= 0 && hit < size && Objects.equals(keyAt.invoke(provider, hit), witness.key)) return hit;
+            final int first = Math.max(0, witness.index - 24), end = Math.min(size, witness.index + 129);
+            for (int i = first; i < end; i++) if (Objects.equals(keyAt.invoke(provider, i), witness.key)) return i;
+            return -1;
+        }
+    }
+}
