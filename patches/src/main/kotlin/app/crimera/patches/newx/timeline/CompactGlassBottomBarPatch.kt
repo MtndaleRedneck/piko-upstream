@@ -18,6 +18,11 @@ import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.patch
+import com.android.tools.smali.dexlib2.iface.ClassDef
+import app.morphe.patcher.patch.classDefBy
+import app.morphe.patcher.string
+import app.crimera.patches.settings.SettingsRegistrationState
+import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import app.morphe.patcher.util.getReference
 import app.morphe.patcher.util.proxy.mutableTypes.MutableClass
 import app.morphe.patcher.util.proxy.mutableTypes.MutableMethod
@@ -37,8 +42,7 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference
 
-private const val HOST = "Lcom/x/ui/common/glass/c;"
-private const val SURFACE = "Lcom/x/ui/common/glass/n0;"
+private const val GLASS = "Lcom/x/ui/common/glass/"
 private const val MOD = "Landroidx/compose/ui/Modifier;"
 private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
 private const val FUNCTION = "Lkotlin/jvm/functions/Function1;"
@@ -53,7 +57,7 @@ val compactGlassBottomBarPatch = patch(
     unsupportedOnMount(default = true)
     compatibleWith(Compatibility(
         name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM,
-        appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29)),
+        appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29), AppTarget(version = "12.54.3-prod.01", minSdk = 29)),
     ))
     category("Experimental")
     dependsOn(glassIndicatorPaintPatch)
@@ -63,8 +67,14 @@ val compactGlassBottomBarPatch = patch(
         order = 67, defaultValue = false, rebootApp = true,
     )
     execute {
+        val HOST = requireExactlyOne("NewX glass bottom-bar renderer", Fingerprint(
+            definingClass = GLASS, filters = listOf(string("GlassBottomBarPress")),
+        ).scopedMatchAll()).originalMethod.definingClass
         val shell = requireExactlyOne("NewX native glass pill paint", Fingerprint(
-            definingClass = HOST, name = "c", returnType = "V",
+            definingClass = HOST, returnType = "V",
+            custom = { method, _ ->
+                method.implementation?.instructions?.any { it.getReference<MethodReference>().isGlassSurface() } == true
+            },
         ).scopedMatchAll())
         for ((name, stock) in listOf("a" to 56f, "b" to 62f, "c" to 4f)) {
             requireExactlyOne("NewX stock glass dimension $name", shell.classDef.staticFields.filter {
@@ -73,17 +83,24 @@ val compactGlassBottomBarPatch = patch(
         }
         val method = shell.method
         val callSite = requireExactlyOne("NewX native glass background", method.instructions.indices.filter { i ->
-            val ref = method.instructions[i].getReference<MethodReference>()
-            ref?.definingClass == SURFACE && ref.name == "c" && ref.returnType == MOD
+            method.instructions[i].getReference<MethodReference>().isGlassSurface()
         })
-        val materialize = "Landroidx/compose/ui/a;->d($COMPOSER$MOD)$MOD"
+        val materialize = method.instructions.mapNotNull { it.getReference<MethodReference>() }.first {
+            it.definingClass == "Landroidx/compose/ui/a;" &&
+                it.parameterTypes.map(CharSequence::toString) == listOf(COMPOSER, MOD) && it.returnType == MOD
+        }.toString()
+        fun hostCall(index: Int, types: (List<String>) -> Boolean): Boolean {
+            val ref = method.instructions[index].getReference<MethodReference>() ?: return false
+            return ref.definingClass == HOST && types(ref.parameterTypes.map(CharSequence::toString))
+        }
         val controls = requireExactlyOne("NewX native glass button row", (callSite + 1 until method.instructions.size).filter { i ->
-            val ref = method.instructions[i].getReference<MethodReference>()
-            ref?.definingClass == HOST && ref.name == "g" && method.instructions[i] is Instruction3rc
+            method.instructions[i] is Instruction3rc && hostCall(i) { it.size >= 15 && it[0] == TRANSITION }
         })
+        val rowReference = method.instructions[controls].getReference<MethodReference>()!!
         val height = requireExactlyOne("NewX outer glass shell height", (0 until callSite).filter { i ->
-            method.instructions[i].getReference<MethodReference>()?.toString() ==
-                "Landroidx/compose/foundation/layout/v3;->k(FFI$MOD)$MOD"
+            val ref = method.instructions[i].getReference<MethodReference>()
+            ref?.definingClass?.startsWith("Landroidx/compose/foundation/layout/") == true && ref.returnType == MOD &&
+                ref.parameterTypes.map(CharSequence::toString) == listOf("F", "F", "I", MOD)
         })
         val result = method.instructions[height + 1] as? OneRegisterInstruction
             ?: throw PatchException("NewX outer glass shell modifier missing")
@@ -94,14 +111,56 @@ val compactGlassBottomBarPatch = patch(
         })
         val composer = (method.instructions[outer] as Instruction35c).registerC
         val nativeOverlay = requireExactlyOne("NewX native glass shell sibling", (outer + 1 until callSite).filter { i ->
-            val ref = method.instructions[i].getReference<MethodReference>()
-            ref?.definingClass == HOST && ref.name == "e"
+            hostCall(i) { it.size == 4 && it[0].startsWith(GLASS) && it[1] == MOD && it[2] == COMPOSER }
         })
         if (result.opcode != Opcode.MOVE_RESULT_OBJECT || dst != 0 || composer != 9 ||
             !(height < outer && outer < nativeOverlay && nativeOverlay < callSite && callSite < controls)) {
             throw PatchException("NewX outer glass shell boundary shifted")
         }
-        installSplitBackdrop(shell.classDef, method, callSite, controls, composer)
+        val drawFunctions = Fingerprint(
+            definingClass = "Landroidx/compose/ui/draw/", returnType = MOD, parameters = listOf(MOD, FUNCTION),
+            custom = { m, _ -> AccessFlags.STATIC.isSet(m.accessFlags) },
+        ).scopedMatchAll()
+        // Of the three draw modifiers only drawWithContent has a one-node element whose node never
+        // draws the content itself (drawBehind does; drawWithCache allocates two objects).
+        val drawWithContent = requireExactlyOne("Compose drawWithContent", drawFunctions.mapNotNull { match ->
+            fun allocations(type: String, methodFilter: (String) -> Boolean) = classDefBy(type).methods
+                .filter { methodFilter(it.name) }
+                .flatMap { it.implementation?.instructions?.toList().orEmpty() }
+                .filter { it.opcode == Opcode.NEW_INSTANCE }
+                .mapNotNull { it.getReference<TypeReference>()?.type }
+                .filter { it.startsWith("Landroidx/compose/ui/draw/") }.distinct()
+            val element = match.originalMethod.implementation!!.instructions
+                .first { it.opcode == Opcode.NEW_INSTANCE }.getReference<TypeReference>()!!.type
+            val node = allocations(element) { it != "<init>" && it != "<clinit>" }.singleOrNull() ?: return@mapNotNull null
+            val draw = classDefBy(node).methods.singleOrNull { m ->
+                m.returnType == "V" && m.parameterTypes.size == 1 &&
+                    m.parameterTypes.first().toString().startsWith("Landroidx/compose/ui/node/")
+            } ?: return@mapNotNull null
+            val drawsContent = draw.implementation!!.instructions.any {
+                val ref = it.getReference<MethodReference>()
+                ref?.definingClass?.startsWith("Landroidx/compose/ui/node/") == true && ref.returnType == "V" &&
+                    ref.parameterTypes.isEmpty()
+            }
+            if (drawsContent) null else match.originalMethod to draw.parameterTypes.first().toString()
+        })
+        val (drawWithContentMethod, drawScope) = drawWithContent
+        val drawWithContentRef = "${drawWithContentMethod.definingClass}->${drawWithContentMethod.name}($MOD$FUNCTION)$MOD"
+        val clip = requireExactlyOne("Compose clip", Fingerprint(
+            definingClass = "Landroidx/compose/ui/draw/", returnType = MOD,
+            custom = { m, _ ->
+                val types = m.parameterTypes.map(CharSequence::toString)
+                AccessFlags.STATIC.isSet(m.accessFlags) && types.size == 2 && types[0] == MOD &&
+                    types[1].startsWith("Landroidx/compose/ui/graphics/")
+            },
+        ).scopedMatchAll()).originalMethod
+        val graphicsLayer = requireExactlyOne("Compose graphicsLayer", Fingerprint(
+            definingClass = "Landroidx/compose/ui/graphics/", returnType = MOD, parameters = listOf(MOD, FUNCTION),
+            custom = { m, _ -> AccessFlags.STATIC.isSet(m.accessFlags) },
+        ).scopedMatchAll()).originalMethod
+        val graphicsLayerRef = "${graphicsLayer.definingClass}->${graphicsLayer.name}($MOD$FUNCTION)$MOD"
+        val clipRef = "${clip.definingClass}->${clip.name}($MOD${clip.parameterTypes[1]})$MOD"
+        installSplitBackdrop(HOST, shell.classDef, method, callSite, controls, composer, drawWithContentRef, clipRef)
         method.insertHook(outer, excludedRegisters = listOf(dst, composer), relocateBranchTargets = false) {
             val layer = scratchRegister(RegisterLimit.FOUR_BIT)
             val paint = scratchRegister(RegisterLimit.FOUR_BIT)
@@ -113,66 +172,175 @@ val compactGlassBottomBarPatch = patch(
             ifEqz(paint, Target.Original)
             // The old 0.88 interactive transform stays; X's painted width stays at 0.82.
             // Anchor vertical paint to the original bottom without moving the touch nodes.
-            invokeStatic(methodReference("Landroidx/compose/ui/graphics/n0;->u($MOD$FUNCTION)$MOD"), dst, layer)
+            invokeStatic(methodReference(graphicsLayerRef), dst, layer)
             moveResult(dst, MOD)
-            invokeStatic(methodReference("Landroidx/compose/ui/draw/j;->f($MOD$FUNCTION)$MOD"), dst, paint)
+            invokeStatic(methodReference(drawWithContentRef), dst, paint)
             moveResult(dst, MOD)
         }
         val row = requireExactlyOne("NewX native glass glyph container", Fingerprint(
-            definingClass = HOST, name = "g", returnType = "V",
-        ).scopedMatchAll()).method
+            definingClass = HOST, name = rowReference.name, returnType = "V",
+        ).scopedMatchAll().filter {
+            it.originalMethod.parameterTypes.map(CharSequence::toString) ==
+                rowReference.parameterTypes.map(CharSequence::toString)
+        }).method
         val paintBoundary = requireExactlyOne("NewX glass glyph-only modifier boundary", row.instructions.indices.filter { i ->
-            row.instructions[i].getReference<MethodReference>()?.toString() ==
-                "$HOST->x($MOD" + "ZLkotlin/jvm/functions/Function0;)$MOD"
+            val ref = row.instructions[i].getReference<MethodReference>() ?: return@filter false
+            ref.definingClass == HOST && ref.returnType == MOD && ref.parameterTypes.map(CharSequence::toString).sorted() ==
+                listOf(MOD, "Z", FN0).sorted()
         })
         val iconModifier = row.instructions.getOrNull(paintBoundary + 1) as? OneRegisterInstruction
         val iconContent = requireExactlyOne("NewX native per-item glyph content", (paintBoundary + 2..paintBoundary + 75).filter { i ->
             row.instructions.getOrNull(i)?.getReference<MethodReference>()?.toString() ==
                 "Landroidx/compose/runtime/internal/g;->invoke(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
         })
-        val item = row.instructions.getOrNull(iconContent - 1) as? TwoRegisterInstruction
+        // The per-item key is the content lambda's first argument, loaded just before the call.
+        val itemArgument = (row.instructions[iconContent] as Instruction35c).registerD
+        val item = (iconContent - 1 downTo iconContent - 3).mapNotNull { row.instructions[it] as? TwoRegisterInstruction }
+            .firstOrNull { it.opcode == Opcode.MOVE_OBJECT_FROM16 && it.registerA == itemArgument }
+            ?: throw PatchException("Native glass glyph item register moved")
+        val itemSource = item.registerB
         if (iconModifier?.opcode != Opcode.MOVE_RESULT_OBJECT || iconModifier.registerA != 0 ||
-            item?.opcode != Opcode.MOVE_OBJECT_FROM16 || item.registerA != 3 || item.registerB != 23) {
+            (paintBoundary + 2 until iconContent).any {
+                val written = row.instructions[it]
+                written.opcode.setsRegister() && (written as? OneRegisterInstruction)?.registerA == itemSource
+            }) {
             throw PatchException("Native glass glyph-only registers moved")
         }
-        row.insertHook(paintBoundary + 2, excludedRegisters = listOf(0, 23), relocateBranchTargets = false) {
+        row.insertHook(paintBoundary + 2, excludedRegisters = listOf(0, itemSource), relocateBranchTargets = false) {
             val paint = scratchRegister(RegisterLimit.FOUR_BIT)
-            move(paint, 23, "Ljava/lang/Object;")
+            move(paint, itemSource, "Ljava/lang/Object;")
             invokeStatic(methodReference("$BRIDGE->glyphPaint(Ljava/lang/Object;)$FUNCTION"), paint)
             moveResult(paint, FUNCTION)
             ifEqz(paint, Target.Original)
             // Ordinary icons need inverse Y scaling. Compose has its own two-color art.
-            invokeStatic(methodReference("Landroidx/compose/ui/draw/j;->f($MOD$FUNCTION)$MOD"), 0, paint)
+            invokeStatic(methodReference(drawWithContentRef), 0, paint)
             moveResult(0, MOD)
         }
+        registerGlassDrawScopes(drawScope) { classDefBy(it) }
     }
 }
 
-private const val R0 = "Landroidx/compose/runtime/r0;"
+private fun MethodReference?.isGlassSurface(): Boolean {
+    if (this == null || !definingClass.startsWith(GLASS) || returnType != MOD) return false
+    val types = parameterTypes.map(CharSequence::toString)
+    return types.size == 12 && types[0] == MOD && types[1] == FUNCTION && types[9] == COMPOSER
+}
+
+/** Hands the in-app draw bridge the Compose names it reflects on. */
+private fun registerGlassDrawScopes(drawScope: String, classDefBy: (String) -> ClassDef) {
+    val indicator = requireExactlyOne("NewX native glass indicator draw", glassIndicatorDraw().scopedMatchAll())
+    val scopeCalls = indicator.originalMethod.implementation!!.instructions
+        .mapNotNull { it.getReference<MethodReference>() }
+        .filter { it.definingClass == "Landroidx/compose/ui/graphics/drawscope/d;" && it.parameterTypes.isEmpty() }
+    val size = scopeCalls.first { it.returnType == "J" }.name
+    val context = scopeCalls.first { !it.returnType.startsWith("Landroidx/") && it.returnType.startsWith("L") }
+    val canvasType = requireExactlyOne("Compose Android canvas", Fingerprint(
+        definingClass = "Landroidx/compose/ui/graphics/", returnType = "V", parameters = emptyList(),
+        custom = { m, classDef ->
+            classDef.interfaces.size == 1 && m.implementation?.instructions?.any {
+                it.getReference<MethodReference>()?.toString() == "Landroid/graphics/Canvas;->restore()V"
+            } == true
+        },
+    ).scopedMatchAll().map { it.classDef.interfaces.single() }.distinct())
+    val canvas = requireExactlyOne("Compose draw context canvas", classDefBy(context.returnType).methods.filter {
+        it.parameterTypes.isEmpty() && it.returnType == canvasType
+    }).name
+    val layer = requireExactlyOne("Compose graphics layer scope", Fingerprint(
+        definingClass = "Landroidx/compose/ui/graphics/", name = "p", returnType = "V", parameters = listOf("F"),
+        custom = { method, classDef ->
+            // The scope stores the value itself; GraphicsLayer forwards it to its platform impl.
+            method.implementation?.instructions?.any { it.opcode == Opcode.IPUT } == true &&
+            classDef.methods.any { it.name == "q" && it.returnType == "V" && it.parameterTypes.map(CharSequence::toString) == listOf("F") } &&
+                !AccessFlags.ABSTRACT.isSet(classDef.accessFlags)
+        },
+    ).scopedMatchAll()).originalMethod.definingClass
+
+    SettingsRegistrationState.inject {
+        val first = scratchRegister(RegisterLimit.FOUR_BIT)
+        val second = scratchRegister(RegisterLimit.FOUR_BIT)
+        val third = scratchRegister(RegisterLimit.FOUR_BIT)
+        constClass(first, layer); constClass(second, drawScope)
+        invokeStatic(methodReference("$BRIDGE->registerScopes(Ljava/lang/Class;Ljava/lang/Class;)V"), first, second)
+        constString(first, size); constString(second, context.name); constString(third, canvas)
+        invokeStatic(methodReference("$BRIDGE->registerNames(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"),
+            first, second, third)
+    }
+}
+
 private const val OBJ = "Ljava/lang/Object;"
 private const val TRANSITION = "Landroidx/compose/animation/core/p;"
-private const val SELECTED = "Lcom/x/navigation/cf;"
-private const val SHAPE = "Landroidx/compose/ui/graphics/h1;"
-private const val EMPTY_MOD_TYPE = "Landroidx/compose/ui/q;"
-private const val EMPTY_MOD = "$EMPTY_MOD_TYPE->a:$EMPTY_MOD_TYPE"
 private const val FN0 = "Lkotlin/jvm/functions/Function0;"
 private const val FN2 = "Lkotlin/jvm/functions/Function2;"
-private const val SLOT = "Landroidx/compose/runtime/saveable/m;"
 
-private fun installSplitBackdrop(host: MutableClass, shell: MutableMethod, nativePaint: Int, row: Int, composer: Int) {
+private fun installSplitBackdrop(
+    HOST: String, host: MutableClass, shell: MutableMethod, nativePaint: Int, row: Int, composer: Int,
+    drawWithContent: String, setup: String,
+) {
     val body = shell.instructions
+    // The stock renderer inlines a Box; its own references are the current names of every
+    // Compose API the split wrapper needs.
+    val calls = body.mapNotNull { it.getReference<MethodReference>() }
+    val R0 = "Landroidx/compose/runtime/r0;"
+    fun fieldAt(index: Int) = body[index].getReference<com.android.tools.smali.dexlib2.iface.reference.FieldReference>()!!
+    val measureAt = body.indices.first { i ->
+        body[i].getReference<MethodReference>()?.let { it.definingClass == "Landroidx/compose/foundation/layout/u;" &&
+            it.parameterTypes.lastOrNull()?.toString() == "Z" && it.parameterTypes.size == 2 } == true
+    }
+    val measure = body[measureAt].getReference<MethodReference>()!!.toString()
+    val alignment = fieldAt((measureAt downTo 0).first { body[it].opcode == Opcode.SGET_OBJECT })
+    val hashField = body.first { it.opcode == Opcode.IGET_WIDE && it.getReference<com.android.tools.smali.dexlib2.iface.reference.FieldReference>()?.definingClass == R0 }
+        .getReference<com.android.tools.smali.dexlib2.iface.reference.FieldReference>()!!.toString()
+    val insertingField = body.first { it.opcode == Opcode.IGET_BOOLEAN && it.getReference<com.android.tools.smali.dexlib2.iface.reference.FieldReference>()?.definingClass == R0 }
+        .getReference<com.android.tools.smali.dexlib2.iface.reference.FieldReference>()!!.toString()
+    val locals = calls.first { it.definingClass == R0 && it.parameterTypes.isEmpty() &&
+        it.returnType.startsWith("Landroidx/compose/runtime/internal/") }.toString()
+    val createAt = body.indices.first { i ->
+        body[i].getReference<MethodReference>()?.let { it.definingClass == R0 &&
+            it.parameterTypes.map(CharSequence::toString) == listOf(FN0) && it.returnType == "V" } == true
+    }
+    val create = body[createAt].getReference<MethodReference>()!!.toString()
+    val factory = fieldAt((createAt downTo 0).first { body[it].opcode == Opcode.SGET_OBJECT })
+    fun isRunnerCall(i: Int) = body[i].getReference<MethodReference>()?.let {
+        it.definingClass == R0 && it.parameterTypes.isEmpty() && it.returnType == "V"
+    } == true
+    val startNode = body[(createAt downTo 0).first { isRunnerCall(it) }].getReference<MethodReference>()!!.toString()
+    val reuseNode = body[(createAt until body.size).first { isRunnerCall(it) }].getReference<MethodReference>()!!.toString()
+    fun isSetter(i: Int) = body[i].getReference<MethodReference>()?.let {
+        it.definingClass.startsWith("Landroidx/compose/runtime/") && it.returnType == "V" &&
+            it.parameterTypes.map(CharSequence::toString) == listOf(COMPOSER, OBJ, FN2)
+    } == true
+    val setterAt = (createAt until body.size).filter { isSetter(it) }.take(4)
+    val setter = body[setterAt.first()].getReference<MethodReference>()!!.toString()
+    val slots = (createAt until setterAt.last()).filter { i ->
+        body[i].opcode == Opcode.SGET_OBJECT && fieldAt(i).definingClass.startsWith("Landroidx/compose/ui/node/")
+    }.map { fieldAt(it) }
+    val applied = (setterAt[2] until setterAt[3]).mapNotNull { body[it].getReference<MethodReference>() }.single {
+        it.parameterTypes.map(CharSequence::toString) == listOf(COMPOSER) && it.returnType == "V"
+    }.toString()
+    if (slots.size != 4) throw PatchException("NewX glass shell node slots moved: ${slots.size}")
+    val scopeAt = body.indices.first { i ->
+        body[i].getReference<MethodReference>()?.definingClass == "Landroidx/compose/foundation/layout/z;"
+    }
+    val matchParent = body[scopeAt].getReference<MethodReference>()!!.toString()
+    val boxScope = fieldAt((scopeAt downTo 0).first { body[it].opcode == Opcode.SGET_OBJECT &&
+        fieldAt(it).definingClass == "Landroidx/compose/foundation/layout/z;" })
+    val emptyModifier = fieldAt((scopeAt downTo 0).first { body[it].opcode == Opcode.SGET_OBJECT &&
+        fieldAt(it).definingClass != "Landroidx/compose/foundation/layout/z;" })
+    val materialize = calls.first { it.definingClass == "Landroidx/compose/ui/a;" &&
+        it.parameterTypes.map(CharSequence::toString) == listOf(COMPOSER, MOD) && it.returnType == MOD }.toString()
     val call = body[nativePaint] as? Instruction3rc
         ?: throw PatchException("NewX glass backdrop is not a range call")
     val native = call.getReference<MethodReference>() ?: throw PatchException("NewX glass backdrop reference missing")
     val params = native.parameterTypes.map(CharSequence::toString)
-    val setup = "Landroidx/compose/ui/draw/j;->b($MOD$SHAPE)$MOD"
     val nullSlot = requireExactlyOne("NewX absent optional backdrop draw", (nativePaint - 12 until nativePaint).filter { i ->
         val inst = body[i]
         inst.opcode == Opcode.CONST_16 && (inst as? OneRegisterInstruction)?.registerA == 17 &&
             (inst as? NarrowLiteralInstruction)?.narrowLiteral == 0
     })
     val indicator = requireExactlyOne("NewX separate glass indicator", (nativePaint + 1 until row).filter { i ->
-        body[i].getReference<MethodReference>()?.let { it.definingClass == HOST && it.name == "d" } == true
+        body[i].getReference<MethodReference>()?.let {
+            it.definingClass == HOST && it.parameterTypes.take(2).map(CharSequence::toString) == listOf("J", TRANSITION)
+        } == true
     })
     val closeRef = "$R0->u(Z)V"
     fun closesNodeAt(index: Int): Boolean = body.getOrNull(index)?.let {
@@ -193,9 +361,10 @@ private fun installSplitBackdrop(host: MutableClass, shell: MutableMethod, nativ
         params.size != 12 || params[0] != MOD || params[1] != FUNCTION || params[9] != COMPOSER ||
         result?.opcode != Opcode.MOVE_RESULT_OBJECT || result.registerA != 3 ||
         shell.parameterTypes.getOrNull(1)?.toString() != TRANSITION ||
-        shell.parameterTypes.getOrNull(13)?.toString() != SELECTED || transition != 37 || selected != 49 ||
+        shell.parameterTypes.getOrNull(13)?.toString()?.startsWith("Lcom/x/navigation/") != true ||
         (nullSlot + 1 until nativePaint).any { 17 in body[it].registersUsed } ||
-        !closesNodeAt(indicator + 1) ||
+        (indicator + 1..indicator + 3).none { closesNodeAt(it) &&
+            (indicator + 1 until it).all { between -> body[between].opcode.name.startsWith("move") } } ||
         restoreComposer?.opcode != Opcode.MOVE_OBJECT_FROM16 ||
         restoreComposer.registerA != composer || restoreComposer.registerB != 16 ||
         !closesNodeAt(columnClose) || !closesNodeAt(columnClose + 1) ||
@@ -216,33 +385,36 @@ private fun installSplitBackdrop(host: MutableClass, shell: MutableMethod, nativ
         return "$HOST->$name(${types.joinToString("")})$returnType"
     }
     val box = helper("pikoGlassBackdropBox", listOf(MOD, R0, "Z"), "V", 5, """
-        sget-object v0, Landroidx/compose/ui/b;->a:Landroidx/compose/ui/i;
-        invoke-static {v0, p2}, Landroidx/compose/foundation/layout/u;->c(Landroidx/compose/ui/d;Z)Landroidx/compose/ui/layout/e1;
+        sget-object v0, ${alignment.definingClass}->a:${alignment.type}
+        invoke-static {v0, p2}, $measure
         move-result-object v0
-        iget-wide v1, p1, $R0->U:J
+        iget-wide v1, p1, $hashField
         invoke-static {v1, v2}, Ljava/lang/Long;->hashCode(J)I
         move-result v1
-        invoke-virtual {p1}, $R0->o()Landroidx/compose/runtime/internal/l;
+        invoke-virtual {p1}, $locals
         move-result-object v2
-        invoke-static {p1, p0}, Landroidx/compose/ui/a;->d($COMPOSER$MOD)$MOD
+        invoke-static {p1, p0}, $materialize
         move-result-object v3
-        invoke-virtual {p1}, $R0->r0()V
-        iget-boolean v4, p1, $R0->T:Z
+        invoke-virtual {p1}, $startNode
+        iget-boolean v4, p1, $insertingField
         if-eqz v4, :reuse
-        sget-object v4, Landroidx/compose/ui/node/i0;->U:Landroidx/compose/material3/ub;
-        invoke-virtual {p1, v4}, $R0->n($FN0)V
+        sget-object v4, $factory
+        invoke-virtual {p1, v4}, $create
         goto :update
         :reuse
-        invoke-virtual {p1}, $R0->B0()V
+        invoke-virtual {p1}, $reuseNode
         :update
-        sget-object v4, Landroidx/compose/ui/node/e;->f:$SLOT
-        invoke-static {p1, v0, v4}, Landroidx/compose/runtime/i;->I($COMPOSER$OBJ$FN2)V
-        sget-object v4, Landroidx/compose/ui/node/e;->e:$SLOT
-        invoke-static {p1, v2, v4}, Landroidx/compose/runtime/i;->I($COMPOSER$OBJ$FN2)V
-        sget-object v4, Landroidx/compose/ui/node/e;->i:$SLOT
-        invoke-static {v1, p1, v4, p1}, Lads_mobile_sdk/cj;->u(I$R0$SLOT$R0)V
-        sget-object v4, Landroidx/compose/ui/node/e;->c:$SLOT
-        invoke-static {p1, v3, v4}, Landroidx/compose/runtime/i;->I($COMPOSER$OBJ$FN2)V
+        sget-object v4, ${slots[0]}
+        invoke-static {p1, v0, v4}, $setter
+        sget-object v4, ${slots[1]}
+        invoke-static {p1, v2, v4}, $setter
+        invoke-static {v1}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
+        move-result-object v1
+        sget-object v4, ${slots[2]}
+        invoke-static {p1, v1, v4}, $setter
+        invoke-static {p1}, $applied
+        sget-object v4, ${slots[3]}
+        invoke-static {p1, v3, v4}, $setter
         return-void
     """)
     val open = helper("pikoGlassBackdropOpen", params, MOD, 4, """
@@ -254,12 +426,12 @@ private fun installSplitBackdrop(host: MutableClass, shell: MutableMethod, nativ
         # The unscaled wrapper takes the Column's exact size and carries the existing cutout once.
         const/4 v1, 1
         invoke-static {p0, v0, v1}, $box
-        sget-object v1, Landroidx/compose/foundation/layout/z;->a:Landroidx/compose/foundation/layout/z;
-        sget-object v2, $EMPTY_MOD
-        invoke-virtual {v1, v2}, Landroidx/compose/foundation/layout/z;->b($MOD)$MOD
+        sget-object v1, $boxScope
+        sget-object v2, $emptyModifier
+        invoke-virtual {v1, v2}, $matchParent
         move-result-object v1
         # Before the renderer's own native shadow/clip, so the backdrop clip scales with it.
-        invoke-static {v1, p1}, Landroidx/compose/ui/draw/j;->f($MOD$FUNCTION)$MOD
+        invoke-static {v1, p1}, $drawWithContent
         move-result-object p0
         const/4 p1, 0
         invoke-static/range {p0 .. p11}, $native
@@ -269,7 +441,7 @@ private fun installSplitBackdrop(host: MutableClass, shell: MutableMethod, nativ
         const/4 v2, 1
         invoke-virtual {v0, v2}, $closeRef
         # The original Column keeps its baseline rounded clip and both stock children.
-        sget-object v1, $EMPTY_MOD
+        sget-object v1, $emptyModifier
         invoke-static {v1, p6}, $setup
         move-result-object v1
         return-object v1

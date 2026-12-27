@@ -34,6 +34,21 @@ public final class CompactGlassPaint {
 
     private CompactGlassPaint() {}
 
+    // X renames these Compose classes and members between builds; the patch passes them in.
+    private static volatile Class<?> layerScope, drawScope;
+    private static volatile String sizeName, contextName, canvasName;
+
+    public static void registerScopes(Class<?> layer, Class<?> draw) {
+        layerScope = layer;
+        drawScope = draw;
+    }
+
+    public static void registerNames(String size, String context, String canvas) {
+        sizeName = size;
+        contextName = context;
+        canvasName = canvas;
+    }
+
     // One composition shape per process; don't latch a false value before settings are loaded.
     private static class Choice {
         static final boolean ENABLED = SettingsRegistry.getBooleanOrDefault(SETTING, false);
@@ -44,7 +59,7 @@ public final class CompactGlassPaint {
         if (layer != null) return layer;
         try {
             ClassLoader host = composer.getClass().getClassLoader();
-            Class<?> scope = Class.forName("androidx.compose.ui.graphics.e1", false, host);
+            Class<?> scope = layerScope;
             Method scaleX = scope.getMethod("p", float.class);
             Method scaleY = scope.getMethod("q", float.class);
             Class<?> unitType = Class.forName("kotlin.Unit", false, host);
@@ -125,12 +140,11 @@ public final class CompactGlassPaint {
     // kind 0: Compact outer canvas; 1: glyph compensation; 2: independent backdrop.
     private static Function1<Object, Object> paint(Object composer, int kind, Backdrop backdrop) {
         try {
-            ClassLoader loader = composer.getClass().getClassLoader();
-            Class<?> scope = Class.forName("androidx.compose.ui.node.k0", false, loader);
+            Class<?> scope = drawScope;
             Method drawContent = scope.getMethod("a");
-            Method size = scope.getMethod("b");
-            Method context = scope.getMethod("j0");
-            Method canvas = context.getReturnType().getMethod("L");
+            Method size = scope.getMethod(sizeName);
+            Method context = scope.getMethod(contextName);
+            Method canvas = context.getReturnType().getMethod(canvasName);
             Class<?> canvasType = canvas.getReturnType();
             Method save = canvasType.getMethod("m");
             Method restore = canvasType.getMethod("j");

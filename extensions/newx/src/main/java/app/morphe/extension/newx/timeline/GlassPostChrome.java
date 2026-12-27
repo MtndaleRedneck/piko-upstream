@@ -15,7 +15,16 @@ public final class GlassPostChrome {
     private static final WeakHashMap<Object, WeakReference<Object>> MOUNTED = new WeakHashMap<>();
     private static volatile Access access;
 
+    private static volatile Class<?> stateFactory;
+    private static volatile String stateFactoryName;
+
     private GlassPostChrome() {}
+
+    /** The Compose snapshot-state factory, which X renames between builds. */
+    public static void registerStateFactory(Class<?> owner, String name) {
+        stateFactory = owner;
+        stateFactoryName = name;
+    }
 
     public static void begin(Object active, Object composer) {
         if (!PostBottomBarPolicy.glassEnabled()) {
@@ -142,9 +151,8 @@ public final class GlassPostChrome {
         final Field progressValue;
         Access(ClassLoader loader) throws ReflectiveOperationException {
             Class<?> composer = Class.forName("androidx.compose.runtime.Composer", false, loader);
-            Class<?> runtime = Class.forName("androidx.compose.runtime.i", false, loader);
             Class<?> effects = Class.forName("androidx.compose.runtime.l0", false, loader);
-            newState = runtime.getMethod("y", Object.class);
+            newState = stateFactory.getMethod(stateFactoryName, Object.class);
             Class<?> state = newState.getReturnType();
             read = state.getMethod("getValue");
             write = state.getMethod("setValue", Object.class);

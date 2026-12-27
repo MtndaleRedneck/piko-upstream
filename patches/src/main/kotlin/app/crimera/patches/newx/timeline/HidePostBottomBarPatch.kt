@@ -18,6 +18,12 @@ import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.patch
+import app.morphe.patcher.patch.classDefBy
+import app.morphe.patcher.patch.classDefByOrNull
+import app.morphe.patcher.string
+import app.crimera.patches.settings.SettingsRegistrationState
+import com.android.tools.smali.dexlib2.AccessFlags
+import com.android.tools.smali.dexlib2.iface.ClassDef
 import app.morphe.patcher.util.getReference
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
@@ -30,17 +36,31 @@ import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 
 private const val POST_BAR_POLICY = "Lapp/morphe/extension/newx/timeline/PostBottomBarPolicy;"
 private const val GLASS_POST = "Lapp/morphe/extension/newx/timeline/GlassPostChrome;"
-private const val GLASS_HOST = "Lcom/x/ui/common/glass/c;"
-private const val GLASS_VISIBILITY = "Lcom/x/ui/common/glass/h1;"
+private const val POLICY = "Lapp/morphe/extension/newx/timeline/PostBottomBarPolicy;"
 private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
-private const val ACTIVE_DESTINATION = "Lcom/x/main/api/landing/f1;"
 
 /** One common route guard, whether Reverse, the glass-only option, or both are installed. */
 internal val postBottomBarPolicyPatch = patch(default = false) {
     dependsOn(classicDeviceDiagnosticsPatch)
     execute {
+        fun typeWith(label: String, text: String, filter: (ClassDef) -> Boolean = { true }) = requireExactlyOne(
+            label,
+            Fingerprint(definingClass = "Lcom/x/", filters = listOf(string(text)),
+                custom = { _, classDef -> filter(classDef) }).scopedMatchAll(),
+        ).originalMethod.definingClass
+
+        // R8 renames these on every build; the strings and shapes around them stay.
+        val GLASS_HOST = typeWith("NewX glass bottom-bar renderer", "GlassBottomBarPress")
+        val ACTIVE_DESTINATION = typeWith("NewX active destination", "SideColumnScreen(destination=")
+        val postDestination = typeWith("NewX post destination", "https://x.com/i/status/") {
+            it.type.startsWith("Lcom/x/navigation/") && AccessFlags.ABSTRACT.isSet(it.accessFlags)
+        }
+        fun MethodReference?.isGlassBar() = this != null && definingClass == GLASS_HOST && returnType == "V" &&
+            parameterTypes.firstOrNull()?.toString() == "Lkotlin/jvm/functions/Function3;"
         val host = requireExactlyOne("NewX bottom navigation host", Fingerprint(
-            definingClass = "Lcom/x/main/e0;", name = "h", returnType = "V",
+            definingClass = "Lcom/x/main/", returnType = "V", custom = { method, _ ->
+                method.implementation?.instructions?.any { it.getReference<MethodReference>().isGlassBar() } == true
+            },
         ).scopedMatchAll()).method
         val signature = host.parameterTypes.map(CharSequence::toString)
         // Main Tabs passes the last active navigation configuration, not the selected tab enum.
@@ -49,12 +69,31 @@ internal val postBottomBarPolicyPatch = patch(default = false) {
         }
         val route = host.parameterRegister(25)
         val originalHide = host.parameterRegister(8)
-        val targets = listOf(Triple(GLASS_HOST, "f", 3),
-            Triple("Lcom/x/ui/common/i4;", "a", 6)).map { (owner, name, argument) ->
+        // The regular bar's renderer is also renamed per build, so match its hidden-flag slot.
+        fun MethodReference.takesHidden(argument: Int) =
+            parameterTypes.getOrNull(argument)?.toString() == "Z"
+        val slots = listOf<Triple<String, Int, (MethodReference) -> Boolean>>(
+            Triple("glass", 3) { it.isGlassBar() },
+            Triple("regular", 6) {
+                it.definingClass.startsWith("Lcom/x/ui/common/") && it.definingClass != GLASS_HOST && it.takesHidden(6)
+            },
+        )
+        val targets = slots.map { (label, argument, isSlot) ->
             val code = host.instructions
-            val callSite = requireExactlyOne("NewX native bottom slot $owner->$name", code.indices.filter { i ->
+            val hiddenMoves = fun(site: Int): Boolean {
+                val call = code[site] as Instruction3rc
+                val ref = call.getReference<MethodReference>() ?: return false
+                val register = call.startRegister + ref.parameterTypes.take(argument).sumOf {
+                    if (it.toString() == "J" || it.toString() == "D") 2 else 1
+                }
+                return (maxOf(0, site - 18) until site).any { i ->
+                    val move = code[i] as? TwoRegisterInstruction ?: return@any false
+                    move.opcode == Opcode.MOVE_FROM16 && move.registerA == register && move.registerB == originalHide
+                }
+            }
+            val callSite = requireExactlyOne("NewX native bottom slot $label", code.indices.filter { i ->
                 val ref = code[i].getReference<MethodReference>()
-                code[i] is Instruction3rc && ref?.definingClass == owner && ref.name == name && ref.returnType == "V"
+                code[i] is Instruction3rc && ref != null && ref.returnType == "V" && isSlot(ref) && hiddenMoves(i)
             })
             val call = code[callSite] as Instruction3rc
             val ref = call.getReference<MethodReference>() ?: throw PatchException("Missing NewX native bottom slot")
@@ -63,11 +102,7 @@ internal val postBottomBarPolicyPatch = patch(default = false) {
             fun register(index: Int) = call.startRegister + parameters.take(index).fold(0) { n, type ->
                 n + if (type == "J" || type == "D") 2 else 1
             }
-            requireExactlyOne("NewX native bottom slot hard suppression $owner->$name", (callSite - 18 until callSite).filter { i ->
-                val move = code.getOrNull(i) as? TwoRegisterInstruction ?: return@filter false
-                move.opcode == Opcode.MOVE_FROM16 && move.registerA == register(argument) && move.registerB == originalHide
-            })
-            if (owner == GLASS_HOST) {
+            if (label == "glass") {
                 if (parameters.takeLast(2) != listOf(COMPOSER, "I")) throw PatchException("NewX glass Compose inputs changed")
                 Triple(callSite, -1, register(parameters.lastIndex - 1))
             } else Triple(callSite, register(argument), -1)
@@ -90,14 +125,32 @@ internal val postBottomBarPolicyPatch = patch(default = false) {
             }
         }
         val glassMatch = requireExactlyOne("NewX remembered glass visibility owner", Fingerprint(
-            definingClass = GLASS_HOST, name = "f", returnType = "V",
+            definingClass = GLASS_HOST, returnType = "V",
+            custom = { method, _ ->
+                method.parameterTypes.firstOrNull()?.toString() == "Lkotlin/jvm/functions/Function3;"
+            },
         ).scopedMatchAll())
         val glassOrig = glassMatch.method
         val glassCode = glassOrig.instructions
         val stockHard = glassOrig.parameterRegister(3)
+        // The remembered visibility holder is the glass class that answers a no-argument boolean.
         val castAt = requireExactlyOne("NewX remembered glass visibility state", glassCode.indices.filter { i ->
-            glassCode[i].opcode == Opcode.CHECK_CAST && glassCode[i].getReference<TypeReference>()?.type == GLASS_VISIBILITY
+            val type = glassCode[i].getReference<TypeReference>()?.type
+            glassCode[i].opcode == Opcode.CHECK_CAST && type?.startsWith("Lcom/x/ui/common/glass/") == true &&
+                classDefByOrNull(type)?.instanceFields?.any { !AccessFlags.FINAL.isSet(it.accessFlags) } == true &&
+                classDefByOrNull(type)?.methods?.any {
+                    it.name == "a" && it.parameterTypes.isEmpty() && it.returnType == "Z" &&
+                        it.implementation?.instructions?.count { i -> i.opcode == Opcode.RETURN } == 2
+                } == true
         })
+        val GLASS_VISIBILITY = requireNotNull(glassCode[castAt].getReference<TypeReference>()).type
+        val progressState = requireExactlyOne("Compose animation value field",
+            classDefBy("Landroidx/compose/animation/core/p;").fields.filter { it.name == "b" }).type
+        val stateFactory = requireExactlyOne("Compose snapshot state factory", Fingerprint(
+            definingClass = "Landroidx/compose/runtime/", returnType = progressState,
+            parameters = listOf("Ljava/lang/Object;"),
+            custom = { method, _ -> AccessFlags.STATIC.isSet(method.accessFlags) },
+        ).scopedMatchAll()).originalMethod
         val behavior = (glassCode[castAt] as OneRegisterInstruction).registerA
         val progressAt = requireExactlyOne("NewX glass's native animation progress", glassCode.indices.filter { i ->
             val ref = glassCode[i].getReference<FieldReference>()
@@ -161,6 +214,17 @@ internal val postBottomBarPolicyPatch = patch(default = false) {
             constInt(hidden, 0)
             returnValue(hidden)
         }
+
+        SettingsRegistrationState.inject {
+            val first = scratchRegister(RegisterLimit.FOUR_BIT)
+            val second = scratchRegister(RegisterLimit.FOUR_BIT)
+            constClass(first, ACTIVE_DESTINATION); constClass(second, postDestination)
+            invokeStatic(methodReference("$POLICY->registerDestinations(Ljava/lang/Class;Ljava/lang/Class;)V"),
+                first, second)
+            constClass(first, stateFactory.definingClass); constString(second, stateFactory.name)
+            invokeStatic(methodReference("$GLASS_POST->registerStateFactory(Ljava/lang/Class;Ljava/lang/String;)V"),
+                first, second)
+        }
     }
 }
 
@@ -173,7 +237,7 @@ val hideGlassBarOnPostPatch = patch(
     unsupportedOnMount(default = true)
     compatibleWith(Compatibility(
         name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM,
-        appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29)),
+        appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29), AppTarget(version = "12.54.3-prod.01", minSdk = 29)),
     ))
     category("Experimental")
     dependsOn(postBottomBarPolicyPatch)

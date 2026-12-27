@@ -16,6 +16,7 @@ import app.morphe.patcher.patch.ApkFileType
 import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.patch
+import app.morphe.patcher.string
 import app.morphe.patcher.util.getReference
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction21t
@@ -33,7 +34,7 @@ val forceGlassNavigationPatch = patch(
 ) {
     unsupportedOnMount(default = true)
     compatibleWith(Compatibility(name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM,
-        appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29))))
+        appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29), AppTarget(version = "12.54.3-prod.01", minSdk = 29))))
     category("Experimental")
     dependsOn(classicDeviceDiagnosticsPatch)
     newXToggle(
@@ -45,16 +46,27 @@ val forceGlassNavigationPatch = patch(
         rebootApp = true,
     )
     execute {
+        // The glass renderer keeps its press label; R8 renames the rest, so match by shape.
+        val glassHost = requireExactlyOne("NewX glass bottom-bar renderer", Fingerprint(
+            definingClass = "Lcom/x/ui/common/glass/", filters = listOf(string("GlassBottomBarPress")),
+        ).scopedMatchAll()).originalMethod.definingClass
+        fun MethodReference?.isGlassBar() = this != null && definingClass == glassHost && returnType == "V" &&
+            parameterTypes.firstOrNull()?.toString() == "Lkotlin/jvm/functions/Function3;"
         val host = requireExactlyOne("NewX main bottom-bar presentation", Fingerprint(
-            definingClass = "Lcom/x/main/e0;", name = "h", returnType = "V").scopedMatchAll()).method
+            definingClass = "Lcom/x/main/", returnType = "V", custom = { method, _ ->
+                method.implementation?.instructions?.any { it.getReference<MethodReference>().isGlassBar() } == true
+            },
+        ).scopedMatchAll()).method
         val code = host.instructions
         val glass = requireExactlyOne("NewX glass bottom-bar call", code.indices.filter { i ->
-            val ref = code[i].getReference<MethodReference>()
-            ref?.definingClass == "Lcom/x/ui/common/glass/c;" && ref.name == "f" && ref.returnType == "V"
+            code[i].getReference<MethodReference>().isGlassBar()
         })
         val regular = requireExactlyOne("NewX regular bottom-bar call", code.indices.filter { i ->
-            val ref = code[i].getReference<MethodReference>()
-            ref?.definingClass == "Lcom/x/ui/common/i4;" && ref.name == "a" && ref.returnType == "V" && i > glass
+            val ref = code[i].getReference<MethodReference>() ?: return@filter false
+            val types = ref.parameterTypes.map(CharSequence::toString)
+            i > glass && ref.definingClass.startsWith("Lcom/x/ui/common/") && ref.returnType == "V" &&
+                types.size == 11 && types[1].startsWith("Ldev/chrisbanes/haze/") &&
+                types[3] == "Landroidx/compose/ui/Modifier;" && types[9] == "Landroidx/compose/runtime/Composer;"
         })
         val branch = requireExactlyOne("NewX bottom-bar renderer split", code.indices.filter { i ->
             val instruction = code[i] as? BuilderInstruction21t ?: return@filter false

@@ -9,7 +9,14 @@ public final class PostBottomBarPolicy {
     private static final String GLASS_SETTING = "newx.experimental.hide_glass_bar_on_post";
     private static final String ACTIVE_DESTINATION = "com.x.main.api.landing.f1";
     private static volatile Field destinationAccess;
-    private static final String POST_DESTINATION = "com.x.navigation.ao";
+    private static volatile Class<?> activeDestination;
+    private static volatile Class<?> postDestination;
+
+    /** The patch passes these in because X renames both classes on every build. */
+    public static void registerDestinations(Class<?> active, Class<?> post) {
+        activeDestination = active;
+        postDestination = post;
+    }
 
     private PostBottomBarPolicy() {}
 
@@ -35,7 +42,7 @@ public final class PostBottomBarPolicy {
     }
 
     private static boolean isPost(Object active) {
-        if (active == null || !ACTIVE_DESTINATION.equals(active.getClass().getName())) return false;
+        if (active == null || active.getClass() != activeDestination) return false;
         Object route;
         try {
             Field access = destinationAccess;
@@ -49,7 +56,7 @@ public final class PostBottomBarPolicy {
             return false;
         }
         for (Class<?> type = route == null ? null : route.getClass(); type != null; type = type.getSuperclass()) {
-            if (POST_DESTINATION.equals(type.getName())) return true;
+            if (type == postDestination) return true;
         }
         return false;
     }
