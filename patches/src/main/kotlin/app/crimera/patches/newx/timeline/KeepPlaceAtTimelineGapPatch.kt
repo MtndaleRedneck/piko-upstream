@@ -297,6 +297,16 @@ val keepPlaceAtTimelineGapPatch = patch(
         }).type
         val (drawWithContentOwner, drawWithContent) = resolveDrawWithContent()
         val attached = resolveAttachedCheck()
+        requireHostMembers(content.type, "g", "d")
+        requireHostMembers(rowClass.type, "a", "b:Z", "d:Lkotlin/jvm/functions/Function1;")
+        requireHostMembers(sink, "b")
+        requireHostMembers(presenter.type, "b", "c")
+        requireHostMembers(cursorType, "b:J", "c:Ljava/lang/String;", "d", "f:Ljava/lang/String;", "g")
+        requireHostMembers(key, "a:Ljava/lang/String;", "b:J")
+        requireHostMembers(eventType, "a")
+        requireHostMembers("Landroidx/compose/ui/layout/n;", "t(2)", "g(2)")
+        requireHostMembers("Landroidx/compose/ui/layout/h0;", "$attached(0):Z")
+        requireHostMembers(stateType, "h(0)", "a(0):Z", "h:F", "e")
         mutableClassDefBy(GAP_EXTENSION).methods.single { it.name == "hostNames" }.returnEarly(
             listOf(content.type.dotted(), loader.owner.type.dotted(), rowClass.type.dotted(), sink.dotted(),
                 presenter.type.dotted(), key.dotted(), eventType.dotted(), stateType.dotted(),

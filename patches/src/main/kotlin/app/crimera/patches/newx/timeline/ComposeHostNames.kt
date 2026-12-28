@@ -1,6 +1,7 @@
 package app.crimera.patches.newx.timeline
 
 import app.crimera.patches.common.requireExactlyOne
+import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.classDefByOrNull
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.util.getReference
@@ -70,3 +71,75 @@ internal fun resolveAttachedCheck(): String {
         }
     })
 }
+
+/**
+ * The Compose runtime members the in-app code calls by reflection. R8 renames them between X builds,
+ * so all of them are read from DisposableEffect: its holder implements the lifetime observer, and the
+ * effect function reads and writes the composer's remembered slot.
+ */
+internal data class RememberContract(
+    val observer: String,
+    val remembered: String,
+    val forgotten: String,
+    val abandoned: String,
+    val read: String,
+    val write: String,
+)
+
+private const val RUNTIME = "Landroidx/compose/runtime/"
+private const val EFFECT_CALLBACK = "Lkotlin/jvm/functions/Function1;"
+
+internal fun resolveRememberContract(): RememberContract {
+    val effects = mutableListOf<Pair<ClassDef, ClassDef>>()
+    classDefForEach { owner ->
+        if (!owner.type.startsWith(RUNTIME) || owner.fields.none { it.type == EFFECT_CALLBACK }) return@classDefForEach
+        val observer = owner.interfaces.singleOrNull()?.takeIf { it.startsWith(RUNTIME) }
+            ?.let { classDefByOrNull(it) } ?: return@classDefForEach
+        val callbacks = observer.methods.toList()
+        if (callbacks.size != 3 || callbacks.any { it.returnType != "V" || it.parameterTypes.isNotEmpty() }) return@classDefForEach
+        if (owner.methods.any { method -> method.calls().any { it.name == "dispose" } }) effects += owner to observer
+    }
+    val (effect, observer) = requireExactlyOne("Compose disposable effect", effects)
+    val callbacks = effect.methods.filter { it.returnType == "V" && it.parameterTypes.isEmpty() && it.name != "<init>" }
+    val remembered = requireExactlyOne("Compose remembered callback", callbacks.filter { method ->
+        method.calls().any { it.definingClass == EFFECT_CALLBACK && it.name == "invoke" }
+    }).name
+    val forgotten = requireExactlyOne("Compose forgotten callback", callbacks.filter { method ->
+        method.calls().any { it.name == "dispose" }
+    }).name
+    val abandoned = requireExactlyOne("Compose abandoned callback", callbacks.filter {
+        it.name != remembered && it.name != forgotten
+    }).name
+
+    // Every DisposableEffect overload: construct the holder, read the slot, store the new holder.
+    val reads = mutableSetOf<String>()
+    val writes = mutableSetOf<String>()
+    val composers = mutableSetOf<String>()
+    classDefForEach { owner ->
+        if (!owner.type.startsWith(RUNTIME)) return@classDefForEach
+        owner.methods.filter { method ->
+            AccessFlags.STATIC.isSet(method.accessFlags) && method.instructionList().any {
+                it.opcode == Opcode.NEW_INSTANCE && it.getReference<TypeReference>()?.type == effect.type
+            }
+        }.forEach { method ->
+            method.calls().filter { it.definingClass.startsWith(RUNTIME) }.forEach { call ->
+                val parameters = call.parameterTypes.map(CharSequence::toString)
+                if (parameters.isEmpty() && call.returnType == "Ljava/lang/Object;") {
+                    reads += call.name
+                    composers += call.definingClass
+                }
+                if (parameters == listOf("Ljava/lang/Object;") && call.returnType == "V") writes += call.name
+            }
+        }
+    }
+    // Group start and end can't be told apart from their siblings by shape, so only prove them.
+    requireHostMembers(requireExactlyOne("Compose composer implementation", composers.toList()), "n0(1):V", "u(1):V")
+    return RememberContract(
+        observer.type.removeSurrounding("L", ";").replace('/', '.'),
+        remembered, forgotten, abandoned,
+        requireExactlyOne("Compose remembered value read", reads.toList()),
+        requireExactlyOne("Compose remembered value write", writes.toList()),
+    )
+}
+
+private fun Method.calls() = instructionList().mapNotNull { it.getReference<MethodReference>() }

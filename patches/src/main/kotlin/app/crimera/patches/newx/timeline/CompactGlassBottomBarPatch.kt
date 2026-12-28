@@ -276,6 +276,10 @@ private fun registerGlassDrawScopes(drawScope: String, classDefBy: (String) -> C
         },
     ).scopedMatchAll()).originalMethod.definingClass
 
+    requireHostMembers(canvasType, "m(0):V", "j(0):V", "b(2):V", "h(2):V")
+    requireHostMembers(layer, "p(1):V", "q(1):V")
+    requireHostMembers(drawScope, "a(0):V")
+
     SettingsRegistrationState.inject {
         val first = scratchRegister(RegisterLimit.FOUR_BIT)
         val second = scratchRegister(RegisterLimit.FOUR_BIT)

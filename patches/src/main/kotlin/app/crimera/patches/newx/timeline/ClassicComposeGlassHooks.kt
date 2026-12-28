@@ -13,6 +13,7 @@ import app.crimera.patches.newx.utils.DetachedNewXMethodBatch
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
+import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.getReference
@@ -324,6 +325,9 @@ private fun installGlassIndicatorPaint(batch: DetachedNewXMethodBatch) {
         }
     })
     val selection = requireExactlyOne("NewX glass indicator selection", glassTypes.filter { it != geometry })
+    requireHostMembers(geometry, "b:F", "c:F", "d:I", "e:[F", "f:[F")
+    requireHostMembers(selection, "b")
+    requireHostMembers(classDefBy(selection).fields.single { it.name == "b" }.type, "e(0)")
     val pivot = requireExactlyOne("native indicator corner radius", body.indices.filter { i ->
         val call = body[i]
         call.getReference<MethodReference>()?.toString() == "Ljava/lang/Math;->min(FF)F" &&

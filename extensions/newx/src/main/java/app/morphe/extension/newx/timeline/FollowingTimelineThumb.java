@@ -499,9 +499,12 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
         }
     }
 
-    /** "isAttached method|measured row class", set by the patch because X renames both per build. */
+    /**
+     * "isAttached|measured row class|observer class|remembered|forgotten|abandoned|read|write",
+     * set by the patch because X renames them per build.
+     */
     private static String hostNames() {
-        return "K|androidx.compose.foundation.lazy.y";
+        return "K|androidx.compose.foundation.lazy.y|androidx.compose.runtime.y2|f|g|c|Y|y0";
     }
 
     /** CompositionLocal reads; the local's base class is renamed per build. */
@@ -578,8 +581,12 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
     }
 
     @Override public Object invoke(Object proxy, Method method, Object[] args) {
-        switch (method.getName()) {
-            case "f":
+        String[] names = hostNames().split("\\|");
+        String name = method.getName();
+        String callback = args != null ? name : name.equals(names[3]) ? "remembered"
+                : name.equals(names[4]) || name.equals(names[5]) ? "released" : name;
+        switch (callback) {
+            case "remembered":
                 PatchPathDiagnostics.hit(15);
                 alive = true;
                 var previous = LIVE_LISTS.put(state, new WeakReference<>(this));
@@ -589,8 +596,7 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
                 View mounted = localView.get();
                 if (mounted != null) mounted.addOnAttachStateChangeListener(hostAttachment);
                 return null;
-            case "g":
-            case "c":
+            case "released":
                 PatchPathDiagnostics.hit(16);
                 alive = false;
                 WeakReference<FollowingTimelineThumb> ref = LIVE_LISTS.get(state);
@@ -1048,15 +1054,15 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
 
         Access(Class<?> composer, Class<?> state) throws ReflectiveOperationException {
             ClassLoader loader = composer.getClassLoader();
-            observer = Class.forName("androidx.compose.runtime.y2", false, loader);
-            observer.getMethod("c"); observer.getMethod("f"); observer.getMethod("g");
+            String[] names = hostNames().split("\\|");
+            observer = Class.forName(names[2], false, loader);
+            observer.getMethod(names[3]); observer.getMethod(names[4]); observer.getMethod(names[5]);
             start = composer.getMethod("n0", int.class);
             end = composer.getMethod("u", boolean.class);
-            get = composer.getMethod("Y");
-            update = composer.getMethod("y0", Object.class);
+            get = composer.getMethod(names[6]);
+            update = composer.getMethod(names[7], Object.class);
             viewLocal = Class.forName("androidx.compose.ui.platform.AndroidCompositionLocals_androidKt", false, loader).getField("f").get(null);
             consume = contextRead(composer, viewLocal);
-            String[] names = hostNames().split("\\|");
             Class<?> coords = Class.forName("androidx.compose.ui.layout.h0", false, loader);
             // The patch resolves the method that checks the attached modifier node. d() is an
             // unrelated layout flag.

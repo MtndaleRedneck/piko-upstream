@@ -21,6 +21,7 @@ import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import app.morphe.patcher.util.returnEarly
+import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
@@ -469,7 +470,19 @@ val followingTimelineScrollIndicatorPatch = patch(
         }
         mutableClassDefBy("Lapp/morphe/extension/newx/timeline/FollowingTimelineThumb;")
             .methods.single { it.name == "hostNames" }.returnEarly(
-                resolveAttachedCheck() + "|" + measuredRow.removeSurrounding("L", ";").replace('/', '.'),
+                resolveRememberContract().let { remember ->
+                    val attached = resolveAttachedCheck()
+                    requireHostMembers("Landroidx/compose/ui/layout/h0;", "$attached(0):Z")
+                    requireHostMembers("Landroidx/compose/ui/layout/n;", "g(2)")
+                    requireHostMembers(measuredRow, "getIndex(0):I", "getKey(0)", "a(0):I", "m(0):I", "p:I")
+                    val layoutInfo = requireExactlyOne("NewX lazy layout result", classDefBy(stateType).methods.filter {
+                        it.name == "h" && it.parameterTypes.isEmpty()
+                    }).returnType
+                    requireHostMembers(layoutInfo, "a", "n:Ljava/util/List;", "o:I", "p:I", "q:I", "r:Z", "s", "t:I")
+                    listOf(attached, measuredRow.removeSurrounding("L", ";").replace('/', '.'),
+                        remember.observer, remember.remembered, remember.forgotten, remember.abandoned,
+                        remember.read, remember.write).joinToString("|")
+                },
             )
         batch.commit()
     }

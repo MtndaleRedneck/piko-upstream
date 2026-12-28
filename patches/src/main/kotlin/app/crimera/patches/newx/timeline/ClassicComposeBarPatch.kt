@@ -251,27 +251,7 @@ val classicComposeBarPatch = patch(
 
 /** Hands the in-app bridges the names they reflect on, which X changes between builds. */
 private fun registerBridgeNames(batch: DetachedNewXMethodBatch, data: String, fabContent: String) {
-    val observer = "Landroidx/compose/runtime/y2;"
-    fun com.android.tools.smali.dexlib2.iface.Method.calls() =
-        implementation?.instructions?.mapNotNull { it.getReference<MethodReference>() }.orEmpty()
-    // DisposableEffect's holder: remembering runs the effect, forgetting disposes it.
-    val effects = mutableListOf<ClassDef>()
-    classDefForEach { classDef ->
-        if (classDef.interfaces.contains(observer) && classDef.type.startsWith("Landroidx/compose/runtime/") &&
-            classDef.fields.any { it.type == "Lkotlin/jvm/functions/Function1;" }
-        ) effects += classDef
-    }
-    val effect = requireExactlyOne("Compose disposable effect", effects)
-    val callbacks = effect.methods.filter { it.returnType == "V" && it.parameterTypes.isEmpty() && it.name != "<init>" }
-    val remembered = requireExactlyOne("Compose remembered callback", callbacks.filter { method ->
-        method.calls().any { it.definingClass == "Lkotlin/jvm/functions/Function1;" && it.name == "invoke" }
-    }).name
-    val forgotten = requireExactlyOne("Compose forgotten callback", callbacks.filter { method ->
-        method.calls().any { it.name == "dispose" }
-    }).name
-    val abandoned = requireExactlyOne("Compose abandoned callback", callbacks.filter {
-        it.name != remembered && it.name != forgotten
-    }).name
+    val remember = resolveRememberContract()
     val state = requireExactlyOne("Compose animation value field",
         classDefBy("Landroidx/compose/animation/core/p;").fields.filter { it.name == "b" }).type
     val factory = requireExactlyOne("Compose snapshot state factory", Fingerprint(
@@ -295,8 +275,9 @@ private fun registerBridgeNames(batch: DetachedNewXMethodBatch, data: String, fa
     }
     requireExactlyOne("Compose content draw scope", contentScopes)
 
-    val names = listOf(remembered, forgotten, abandoned, factory.definingClass.dotted(), factory.name,
-        data.dotted(), fabContent.dotted()).joinToString("|")
+    val names = listOf(remember.remembered, remember.forgotten, remember.abandoned,
+        factory.definingClass.dotted(), factory.name, data.dotted(), fabContent.dotted(),
+        remember.observer, remember.read, remember.write).joinToString("|")
     for ((type, method, value) in listOf(
         Triple(BRIDGE, "hostNames", names),
         Triple("Lapp/morphe/extension/newx/misc/FullGlassComposePaint;", "sizeName", size),

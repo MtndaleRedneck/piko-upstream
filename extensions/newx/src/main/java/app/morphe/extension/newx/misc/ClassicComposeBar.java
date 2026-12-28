@@ -333,7 +333,7 @@ public final class ClassicComposeBar {
         @Override public Object invoke(Object proxy, Method method, Object[] args) {
             String name = method.getName();
             String[] host = hostNames().split("\\|");
-            if (args == null && host.length == 7) {
+            if (args == null && host.length == 10) {
                 if (name.equals(host[0])) { mount(); return null; } // stock Compose onRemembered
                 if (name.equals(host[1])) { unmount(); return null; } // stock Compose onForgotten
                 if (name.equals(host[2])) return null; // stock Compose onAbandoned, was never mounted
@@ -529,13 +529,13 @@ public final class ClassicComposeBar {
         Access(Class<?> composer) throws ReflectiveOperationException {
             ClassLoader l = composer.getClassLoader();
             String[] host = hostNames().split("\\|");
-            if (host.length != 7) throw new NoSuchMethodException("Compose names were not patched in");
-            observer = Class.forName("androidx.compose.runtime.y2", false, l);
+            if (host.length != 10) throw new NoSuchMethodException("Compose names were not patched in");
+            observer = Class.forName(host[7], false, l);
             observer.getMethod(host[0]); observer.getMethod(host[1]); observer.getMethod(host[2]);
             start = composer.getMethod("n0", int.class);
             end = composer.getMethod("u", boolean.class);
-            get = composer.getMethod("Y");
-            update = composer.getMethod("y0", Object.class);
+            get = composer.getMethod(host[8]);
+            update = composer.getMethod(host[9], Object.class);
             Method local = null;
             for (Method method : composer.getMethods()) {
                 if ("m".equals(method.getName()) && method.getParameterTypes().length == 1
