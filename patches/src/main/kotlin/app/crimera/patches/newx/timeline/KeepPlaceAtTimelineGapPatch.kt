@@ -320,11 +320,19 @@ val keepPlaceAtTimelineGapPatch = patch(
             onlyField("NewX row key id", key) { it == "Ljava/lang/String;" },
             onlyField("NewX row key order", key) { it == "J" },
             onlyField("NewX cursor click item", eventType) { it == cursorType },
-        ) + resolveWindowBoundsFields() + resolveRememberContract().consume
+        ) + resolveWindowBoundsFields() + resolveRememberContract().consume + resolveDrawContent()
         requireHostMembers(rowClass.type, "${labelledField(rowClass.type, ", isLoadingContentForCursor=")}:Z")
         requireHostMembers("Landroidx/compose/ui/layout/n;", "t(Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function1;)", "g(Landroidx/compose/ui/layout/h0;Z)")
         requireHostMembers("Landroidx/compose/ui/layout/h0;", "$attached():Z")
         requireHostMembers(stateType, "h()", "a():Z", "h:F", "e")
+        // The lazy list's own measure result and scroll position carry no printable labels, so
+        // their members stay fixed. Fail here rather than go silently dead on the phone.
+        val stateClass = classDefBy(stateType)
+        requireHostMembers(requireExactlyOne("NewX lazy layout result", stateClass.methods.filter {
+            it.name == "h" && it.parameterTypes.isEmpty()
+        }).returnType, "n", "o:I", "p:I", "r:Z", "s")
+        val position = requireExactlyOne("NewX lazy scroll position", stateClass.fields.filter { it.name == "e" }).type
+        requireHostMembers(position, "e", "a(II)")
         mutableClassDefBy(GAP_EXTENSION).methods.single { it.name == "hostNames" }.returnEarly(
             listOf(content.type.dotted(), loader.owner.type.dotted(), rowClass.type.dotted(), sink.dotted(),
                 presenter.type.dotted(), key.dotted(), eventType.dotted(), stateType.dotted(),

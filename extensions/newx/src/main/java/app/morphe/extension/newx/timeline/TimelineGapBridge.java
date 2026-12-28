@@ -49,7 +49,7 @@ public final class TimelineGapBridge {
                 PRESENTER_ITEM = at(19), PRESENTER_REPO = at(20), CURSOR_ID = at(21), CURSOR_ORDER = at(22),
                 CURSOR_MODULE = at(23), CURSOR_VALUE = at(24), CURSOR_KIND = at(25), KEY_ID = at(26),
                 KEY_ORDER = at(27), EVENT_ITEM = at(28), LEFT = at(29), TOP = at(30), RIGHT = at(31),
-                BOTTOM = at(32), LOCAL_READ = at(33);
+                BOTTOM = at(32), LOCAL_READ = at(33), DRAW_CONTENT = at(34);
         private static String at(int index) { return index < ALL.length ? ALL[index] : ""; }
     }
 
@@ -413,7 +413,7 @@ public final class TimelineGapBridge {
         }
         // The measured row, list provider and draw scope classes come from the live objects.
         void drawContent(Object scope) throws ReflectiveOperationException {
-            if (drawContent == null) drawContent = scope.getClass().getMethod("a");
+            if (drawContent == null) drawContent = scope.getClass().getMethod(Names.DRAW_CONTENT);
             drawContent.invoke(scope);
         }
         private void rowMembers(Class<?> type) throws ReflectiveOperationException {

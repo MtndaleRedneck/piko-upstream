@@ -502,11 +502,12 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
     /**
      * "isAttached|measured row class|observer class|remembered|forgotten|abandoned|read|write|
      * bounds left|top|right|bottom|
-     * start group|end group|CompositionLocal read",
+     * start group|end group|CompositionLocal read|
+     * drawContent",
      * set by the patch because X renames them per build.
      */
     private static String hostNames() {
-        return "K|androidx.compose.foundation.lazy.y|androidx.compose.runtime.y2|f|g|c|Y|y0|a|b|c|d|n0|u|m";
+        return "K|androidx.compose.foundation.lazy.y|androidx.compose.runtime.y2|f|g|c|Y|y0|a|b|c|d|n0|u|m|a";
     }
 
     /** CompositionLocal reads; the local's base class is renamed per build. */
@@ -1048,7 +1049,7 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
     private static void drawContent(Object scope) throws ReflectiveOperationException {
         Method method = drawContentMethod;
         if (method == null || !method.getDeclaringClass().isInstance(scope)) {
-            drawContentMethod = method = scope.getClass().getMethod("a");
+            drawContentMethod = method = scope.getClass().getMethod(hostNames().split("\\|")[15]);
         }
         method.invoke(scope);
     }

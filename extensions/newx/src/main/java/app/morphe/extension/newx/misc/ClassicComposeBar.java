@@ -85,13 +85,31 @@ public final class ClassicComposeBar {
 
     public static Set<?> entriesForHolder(Set<?> raw, Object composer, Object holder) {
         if (!enabled()) { PatchPathDiagnostics.composeBar(false, 0, sizeBucket(raw), 0); return raw; }
-        Object selected;
-        try { selected = holder.getClass().getField("c").get(holder); }
-        catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+        Object selected = selectedTab(raw, holder);
+        if (selected == null) {
             returnToStock(access, composer, SLOT_GROUP, null);
             PatchPathDiagnostics.composeBar(false, 0, sizeBucket(raw), 5); return raw;
         }
         return entries(raw, composer, selected);
+    }
+
+    /** The holder's one value of the same enum as the bar's keys: the selected tab. */
+    static Object selectedTab(Set<?> raw, Object holder) {
+        try {
+            Object first = raw.iterator().next();
+            Class<?> tabs = ((Enum<?>) ((Map.Entry<?, ?>) first).getKey()).getDeclaringClass();
+            Object selected = null;
+            for (java.lang.reflect.Field field : holder.getClass().getFields()) {
+                if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+                Object value = field.get(holder);
+                if (!tabs.isInstance(value)) continue;
+                if (selected != null) return null; // two tab values: don't guess
+                selected = value;
+            }
+            return selected;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            return null;
+        }
     }
 
     /** Only replaces the iterator input of supported bottom-bar renderers, never the supplied map. */
