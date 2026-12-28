@@ -330,7 +330,7 @@ val keepPlaceAtTimelineGapPatch = patch(
         val stateClass = classDefBy(stateType)
         requireHostMembers(requireExactlyOne("NewX lazy layout result", stateClass.methods.filter {
             it.name == "h" && it.parameterTypes.isEmpty()
-        }).returnType, "n", "o:I", "p:I", "r:Z", "s")
+        }).returnType, "n:Ljava/util/List;", "o:I", "p:I", "r:Z", "s")
         val position = requireExactlyOne("NewX lazy scroll position", stateClass.fields.filter { it.name == "e" }).type
         requireHostMembers(position, "e", "a(II)")
         mutableClassDefBy(GAP_EXTENSION).methods.single { it.name == "hostNames" }.returnEarly(

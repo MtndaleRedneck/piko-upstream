@@ -31,8 +31,6 @@ import com.android.tools.smali.dexlib2.iface.reference.StringReference
 private const val ERROR_PACKAGE = "Lcom/x/repositories/errors/"
 private const val OBJECT_DESCRIPTOR = "Ljava/lang/Object;"
 private const val POST_FAILURE_FIELD_NAME = "POST_FAILURE"
-private const val LIST_DESCRIPTOR = "Ljava/util/List;"
-private const val INTEGER_DESCRIPTOR = "Ljava/lang/Integer;"
 private const val STRING_DESCRIPTOR = "Ljava/lang/String;"
 private const val THROWABLE_DESCRIPTOR = "Ljava/lang/Throwable;"
 private const val SERVER_ERROR_HANDLER_DESCRIPTOR =

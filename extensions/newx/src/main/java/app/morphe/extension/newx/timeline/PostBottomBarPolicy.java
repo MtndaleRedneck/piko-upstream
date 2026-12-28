@@ -7,7 +7,6 @@ import app.morphe.extension.crimera.settings.SettingsRegistry;
 /** Steers the native bottom visibility only for a typed, active Post destination. */
 public final class PostBottomBarPolicy {
     private static final String GLASS_SETTING = "newx.experimental.hide_glass_bar_on_post";
-    private static final String ACTIVE_DESTINATION = "com.x.main.api.landing.f1";
     // The destination's route field, renamed by X per build and set by the patch.
     private static volatile String destinationFieldName = "a";
     private static volatile Field destinationAccess;

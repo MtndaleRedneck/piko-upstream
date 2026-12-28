@@ -353,12 +353,6 @@ private fun findDefaultRepositorySeedCalls(repositoryMethod: Method): List<Defau
     }
 }
 
-private fun resolveDefaultRepositorySeedCall(repositoryMethod: Method): DefaultRepositorySeedCall =
-    requireExactlyOne(
-        label = "NewX reply sorting \$default repository seed call in $repositoryMethod",
-        candidates = findDefaultRepositorySeedCalls(repositoryMethod),
-    )
-
 /**
  * Targets the synthetic FunctionReference that handles a reply-sorting choice from the sheet.
  * The callback owner and package are release-specific; resolve it from the stable Kotlin
