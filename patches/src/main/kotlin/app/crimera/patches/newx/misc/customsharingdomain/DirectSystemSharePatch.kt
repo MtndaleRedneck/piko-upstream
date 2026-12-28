@@ -123,11 +123,7 @@ val newXDirectSystemSharePatch = patch(
     default = true,
 ) {
     unsupportedOnMount(default = true)
-    compatibleWith(COMPATIBILITY_NEW_X.excluding(
-        *COMPATIBILITY_NEW_X.targets.map { it.version }.filter {
-            it !in setOf("12.48.1-prod.01", "12.49.0-prod.01", "12.50.0-prod.01", "12.53.0-prod.01", "12.54.3-prod.01")
-        }.toTypedArray(),
-    ))
+    compatibleWith(COMPATIBILITY_NEW_X)
     category("Experimental")
     val setting = newXToggle(
         id = "newx.links.direct_system_share",
