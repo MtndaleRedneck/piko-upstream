@@ -1,7 +1,7 @@
 {
-  "version": "3.13.0-dev.4-ui.76",
-  "created_at": "2026-12-28T16:57:16Z",
-  "description": "The classic media grid and classic quill icon now work on older supported app versions too.",
-  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.13.0-dev.4-ui.76/patches-3.13.0-dev.4-ui.76.mpp",
-  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.13.0-dev.4-ui.76"
+  "version": "3.13.0-dev.4-ui.77",
+  "created_at": "2026-12-28T17:39:51Z",
+  "description": "Hiding the glass bar in posts and reverse bar auto-hide now work on older supported app versions too.",
+  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.13.0-dev.4-ui.77/patches-3.13.0-dev.4-ui.77.mpp",
+  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.13.0-dev.4-ui.77"
 }
