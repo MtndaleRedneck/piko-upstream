@@ -499,15 +499,29 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
         }
     }
 
+    /** "isAttached method|measured row class", set by the patch because X renames both per build. */
+    private static String hostNames() {
+        return "K|androidx.compose.foundation.lazy.y";
+    }
+
+    /** CompositionLocal reads; the local's base class is renamed per build. */
+    private static Method contextRead(Class<?> composer, Object local) throws NoSuchMethodException {
+        for (Method method : composer.getMethods()) {
+            if (method.getName().equals("m") && method.getParameterTypes().length == 1
+                    && method.getParameterTypes()[0].isInstance(local)) return method;
+        }
+        throw new NoSuchMethodException("Composer.m");
+    }
+
     private static final class HeaderAccess {
         final Method consume;
         final Object viewLocal;
 
         HeaderAccess(Class<?> composer) throws ReflectiveOperationException {
             ClassLoader loader = composer.getClassLoader();
-            consume = composer.getMethod("m", Class.forName("androidx.compose.runtime.k2", false, loader));
             viewLocal = Class.forName("androidx.compose.ui.platform.AndroidCompositionLocals_androidKt", false, loader)
                     .getField("f").get(null);
+            consume = contextRead(composer, viewLocal);
         }
     }
 
@@ -616,7 +630,7 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
     @Override public Object invoke(Object scope) {
         // Keep the host draw pass intact. The scrollbar itself is NEVER drawn on the Compose canvas.
         try {
-            a.drawContent.invoke(scope);
+            drawContent(scope);
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();
             if (cause instanceof RuntimeException) throw (RuntimeException) cause;
@@ -1016,9 +1030,19 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
         return orientation instanceof Enum<?> && "Vertical".equals(((Enum<?>) orientation).name());
     }
 
+    private static Method drawContentMethod;
+
+    private static void drawContent(Object scope) throws ReflectiveOperationException {
+        Method method = drawContentMethod;
+        if (method == null || !method.getDeclaringClass().isInstance(scope)) {
+            drawContentMethod = method = scope.getClass().getMethod("a");
+        }
+        method.invoke(scope);
+    }
+
     private static final class Access {
         final Class<?> observer, itemType;
-        final Method start, end, get, update, consume, drawContent, measure, index, key, extent, extentWithSpacing, isAttached, inWindow;
+        final Method start, end, get, update, consume, measure, index, key, extent, extentWithSpacing, isAttached, inWindow;
         final Field firstMeasured, visibleItems, viewportStart, viewportEnd, total, reversed, orientation, itemOffset, afterPadding, left, top, right, bottom;
         final Object viewLocal;
 
@@ -1030,13 +1054,13 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
             end = composer.getMethod("u", boolean.class);
             get = composer.getMethod("Y");
             update = composer.getMethod("y0", Object.class);
-            consume = composer.getMethod("m", Class.forName("androidx.compose.runtime.k2", false, loader));
             viewLocal = Class.forName("androidx.compose.ui.platform.AndroidCompositionLocals_androidKt", false, loader).getField("f").get(null);
-            drawContent = Class.forName("androidx.compose.ui.node.k0", false, loader).getMethod("a");
+            consume = contextRead(composer, viewLocal);
+            String[] names = hostNames().split("\\|");
             Class<?> coords = Class.forName("androidx.compose.ui.layout.h0", false, loader);
-            // Pinned LayoutCoordinates.K() checks the attached modifier node. d() is an
-            // unrelated layout flag; the framework itself uses K() to validate bounds reads.
-            isAttached = coords.getMethod("K");
+            // The patch resolves the method that checks the attached modifier node. d() is an
+            // unrelated layout flag.
+            isAttached = coords.getMethod(names[0]);
             inWindow = Class.forName("androidx.compose.ui.layout.n", false, loader).getMethod("g", coords, boolean.class);
             left = inWindow.getReturnType().getField("a");
             right = inWindow.getReturnType().getField("c");
@@ -1052,7 +1076,7 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
             reversed = metrics.getField("r");
             orientation = metrics.getField("s");
             afterPadding = metrics.getField("t");
-            itemType = Class.forName("androidx.compose.foundation.lazy.y", false, loader);
+            itemType = Class.forName(names[1], false, loader);
             index = itemType.getMethod("getIndex");
             key = itemType.getMethod("getKey");
             itemOffset = itemType.getField("p");

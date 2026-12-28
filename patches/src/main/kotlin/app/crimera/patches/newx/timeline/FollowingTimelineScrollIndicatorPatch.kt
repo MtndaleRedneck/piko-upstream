@@ -17,6 +17,12 @@ import app.crimera.patches.settings.SettingReadRegisterConstraint
 import app.crimera.patches.settings.injectRead
 import app.crimera.patches.settings.settingStrings
 import app.morphe.patcher.Fingerprint
+import com.android.tools.smali.dexlib2.iface.reference.TypeReference
+import com.android.tools.smali.dexlib2.iface.Method
+import com.android.tools.smali.dexlib2.iface.ClassDef
+import app.morphe.patcher.util.returnEarly
+import app.morphe.patcher.patch.mutableClassDefBy
+import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.ApkFileType
 import app.morphe.patcher.patch.AppTarget
@@ -38,34 +44,23 @@ import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 
-private const val RENDERER = "Lcom/x/urt/ui/x1;"
-private const val KIND = "Lcom/x/models/timelines/u;"
-private const val STATE = "Landroidx/compose/foundation/lazy/o0;"
-private const val SCOPE_INTERFACE = "Landroidx/compose/foundation/lazy/d0;"
-private const val SCOPE = "Landroidx/compose/foundation/lazy/p;"
-private const val PROVIDER = "Landroidx/compose/foundation/lazy/r;"
+private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
 private const val MEASURER = "Landroidx/compose/foundation/lazy/u;"
-private const val MEASURED_ROW = "Landroidx/compose/foundation/lazy/y;"
+private const val KIND = "Lcom/x/models/timelines/u;"
 private const val ROWS = "Lapp/morphe/extension/newx/timeline/FollowingScrollbarRows;"
 private const val MODIFIER = "Landroidx/compose/ui/Modifier;"
 private const val DRAW_BLOCK = "Lkotlin/jvm/functions/Function1;"
 private const val OBJECT = "Ljava/lang/Object;"
 private const val THUMB =
     "Lapp/morphe/extension/newx/timeline/FollowingTimelineThumb;->forTimeline($OBJECT$OBJECT$OBJECT)$DRAW_BLOCK"
-private const val DRAW_WITH_CONTENT = "Landroidx/compose/ui/draw/j;->f($MODIFIER$DRAW_BLOCK)$MODIFIER"
 private const val PLACEMENT_CALLBACK =
     "Lapp/morphe/extension/newx/timeline/FollowingTimelineThumb;->placement($DRAW_BLOCK)$DRAW_BLOCK"
 private const val ON_PLACED = "Landroidx/compose/ui/layout/n;->t($MODIFIER$DRAW_BLOCK)$MODIFIER"
-private val listParameters = listOf(
-    STATE, "Landroidx/compose/foundation/layout/d3;", "Landroidx/compose/foundation/gestures/a3;", DRAW_BLOCK,
-    MODIFIER, MODIFIER, "Landroidx/compose/runtime/Composer;", "I",
-)
-
-private object FollowingTimelineRendererFingerprint : Fingerprint(
-    definingClass = RENDERER,
-    name = "e",
-    returnType = "V",
-)
+/** The lazy-list scroll callback asks its state whether it can still move in each direction. */
+private fun lazyState(references: List<String>): Boolean = listOf("c", "d").all { name ->
+    references.any { it.startsWith("Landroidx/compose/foundation/lazy/") && !it.contains("/grid/") &&
+        !it.contains("/staggeredgrid/") && !it.contains("/layout/") && it.endsWith(";->$name()Z") }
+}
 
 @Suppress("unused")
 val followingTimelineScrollIndicatorPatch = patch(
@@ -80,7 +75,7 @@ val followingTimelineScrollIndicatorPatch = patch(
             packageName = "com.twitter.android",
             apkFileType = ApkFileType.APKM,
             appIconColor = 0x000000,
-            targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29)),
+            targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29), AppTarget(version = "12.54.3-prod.01", minSdk = 29)),
         ),
     )
     category("Experimental")
@@ -94,8 +89,43 @@ val followingTimelineScrollIndicatorPatch = patch(
     )
 
     execute {
+        // R8 renames or moves these on every X build, so every one is resolved by shape.
+        fun Method.types() = parameterTypes.map(CharSequence::toString)
+        fun Method.body() = implementation?.instructions?.toList().orEmpty()
+        val lazyList = mutableListOf<Pair<ClassDef, Method>>()
+        val headers = mutableListOf<Pair<ClassDef, Method>>()
+        val scrollCallbacks = mutableListOf<Pair<ClassDef, Method>>()
+        val itemBuilders = mutableListOf<Pair<ClassDef, Method>>()
+        classDefForEach { owner ->
+            owner.methods.forEach { candidate ->
+                val types = candidate.types()
+                if (owner.type.startsWith("Lcom/x/urt/ui/") && candidate.returnType == "V" && types.size == 8 &&
+                    types[0].startsWith("Landroidx/compose/foundation/lazy/") &&
+                    types.drop(3) == listOf(DRAW_BLOCK, MODIFIER, MODIFIER, COMPOSER, "I")
+                ) lazyList += owner to candidate
+                if (candidate.returnType == "V" && types.size == 11 && types[0].startsWith("Lcom/x/profilepicture/") &&
+                    types[4].startsWith("Lcom/x/home/tabbed/refresh/") && types[5] == "Z" &&
+                    types.drop(8) == listOf(MODIFIER, COMPOSER, "I")
+                ) headers += owner to candidate
+                if (candidate.name == "invoke" && types == listOf(OBJECT) && candidate.returnType == OBJECT) {
+                    val references = candidate.body().mapNotNull { it.getReference<MethodReference>()?.toString() }
+                    if (owner.type.startsWith("Lcom/x/urt/ui/") &&
+                        candidate.body().any { it.getReference<StringReference>()?.string == "timeline_footer_key" }
+                    ) itemBuilders += owner to candidate
+                    if (lazyState(references)) scrollCallbacks += owner to candidate
+                }
+            }
+        }
+        val (rendererClass, listMethod) = requireExactlyOne("NewX URT timeline list", lazyList)
+        val rendererType = rendererClass.type
+        val listParameters = listMethod.types()
+        val stateType = listParameters[0]
+        val drawWithContent = resolveDrawWithContent().let { (owner, name) -> "$owner->$name($MODIFIER$DRAW_BLOCK)$MODIFIER" }
+
         val batch = DetachedNewXMethodBatch()
-        val renderer = requireExactlyOne("NewX URT timeline renderer", FollowingTimelineRendererFingerprint.scopedMatchAll())
+        val renderer = requireExactlyOne("NewX URT timeline renderer", Fingerprint(
+            definingClass = rendererType, name = "e", returnType = "V",
+        ).scopedMatchAll())
         val method = batch.draft(renderer.classDef, renderer.method)
         val kindIndex = requireExactlyOne("NewX timeline kind argument", method.parameterTypes.indices.filter {
             method.parameterTypes[it].toString() == KIND
@@ -105,17 +135,18 @@ val followingTimelineScrollIndicatorPatch = patch(
             val instruction = method.instructions[index] as? Instruction3rc ?: return@filter false
             val reference = instruction.getReference<MethodReference>() ?: return@filter false
             instruction.opcode == Opcode.INVOKE_STATIC_RANGE && instruction.registerCount == 8 &&
-                reference.definingClass == RENDERER && reference.name == "c" && reference.returnType == "V" &&
+                reference.definingClass == rendererType && reference.name == listMethod.name && reference.returnType == "V" &&
                 reference.parameterTypes.map(CharSequence::toString) == listParameters
         })
         // The native prologue copies its parameters down before reusing the parameter
         // registers. Use the retained enum read by stock prefetch/visibility code, not
         // the original parameter slot, which may now hold an unrelated callback.
         val body = method.instructions
+        // Stock asks the kind for its prefetch policy and visibility; R8 moves both helpers.
         val kindReads = body.indices.filter { index ->
-            val ref = body[index].getReference<MethodReference>()?.toString()
-            ref == "Lcom/x/urt/scroll/l;->d($KIND)Lcom/x/urt/scroll/r;" ||
-                ref == "Lcom/x/urt/visibility/g;->A($KIND)Z"
+            val ref = body[index].getReference<MethodReference>() ?: return@filter false
+            body[index].opcode.name.startsWith("invoke-static") && ref.parameterTypes.map(CharSequence::toString) == listOf(KIND) &&
+                (ref.returnType == "Z" || ref.returnType.startsWith("Lcom/x/urt/scroll/"))
         }
         val kind = requireExactlyOne("NewX retained timeline kind register", kindReads.mapNotNull {
             body[it].registersUsed.singleOrNull()
@@ -155,7 +186,7 @@ val followingTimelineScrollIndicatorPatch = patch(
             moveResult(lowKind, DRAW_BLOCK)
             invokeStatic(methodReference(ON_PLACED), modifier, lowKind)
             moveResult(modifier, MODIFIER)
-            invokeStatic(methodReference(DRAW_WITH_CONTENT), modifier, callback)
+            invokeStatic(methodReference(drawWithContent), modifier, callback)
             moveResult(modifier, MODIFIER)
             // Clear just slot four's dirty bits so the child compares the new modifier itself.
             add(BuilderInstruction22s(Opcode.AND_INT_LIT16, flags, flags, 0x7000.inv()))
@@ -163,16 +194,21 @@ val followingTimelineScrollIndicatorPatch = patch(
         // Observe the exact LazyList arm before either sign gate can return zero. The
         // synthetic callback is shared with other scrollables, so validate both gates
         // and the signed float being passed to them before emitting the call.
+        val (deltaClass, _) = requireExactlyOne("NewX stock lazy-list scroll-delta callback", scrollCallbacks.filter { (_, method) ->
+            val references = method.body().map { it.getReference<MethodReference>()?.toString() }
+            // The LazyList arm asks forward, then backward five instructions later.
+            val forward = references.indexOf("$stateType->c()Z")
+            forward >= 0 && references.getOrNull(forward + 5) == "$stateType->d()Z"
+        })
         val scrollDelta = requireExactlyOne("NewX stock lazy-list scroll-delta callback", Fingerprint(
-            definingClass = "Lai/x/grok/datastore/e;", name = "invoke", returnType = OBJECT,
-            parameters = listOf(OBJECT),
+            definingClass = deltaClass.type, name = "invoke", returnType = OBJECT, parameters = listOf(OBJECT),
         ).scopedMatchAll())
         val stockDelta = batch.draft(scrollDelta.classDef, scrollDelta.method)
         val scrollBody = stockDelta.instructions
         fun gate(name: String) = requireExactlyOne("NewX LazyList $name consumption gate", scrollBody.indices.filter { index ->
             val insn = scrollBody[index] as? Instruction35c
             insn?.opcode == Opcode.INVOKE_VIRTUAL && insn.registerCount == 1 &&
-                insn.getReference<MethodReference>()?.toString() == "$STATE->$name()Z"
+                insn.getReference<MethodReference>()?.toString() == "$stateType->$name()Z"
         })
         val forward = gate("c")
         val backward = gate("d")
@@ -185,27 +221,36 @@ val followingTimelineScrollIndicatorPatch = patch(
         val backwardResult = scrollBody.getOrNull(backward + 1) as? OneRegisterInstruction
         val blockedForward = scrollBody.getOrNull(forward + 2) as? BuilderInstruction21t
         val blockedBackward = scrollBody.getOrNull(backward + 2) as? BuilderInstruction21t
-        val signChange = scrollBody.getOrNull(forward - 3) as? TwoRegisterInstruction
-        val conversionResult = scrollBody.getOrNull(forward - 4) as? OneRegisterInstruction
+        // Newer builds load the zero they compare against between the sign change and the test.
+        val signOffset = if (scrollBody.getOrNull(forward - 3)?.opcode == Opcode.NEG_FLOAT) 3 else 4
+        val signChange = scrollBody.getOrNull(forward - signOffset) as? TwoRegisterInstruction
+        val conversionResult = scrollBody.getOrNull(forward - signOffset - 1) as? OneRegisterInstruction
         val zeroReturn = blockedForward?.target?.location?.index ?: -1
+        // The blocked arm either returns a negated zero, or zeroes the delta and jumps to the shared return.
+        val zeroMove = scrollBody.getOrNull(zeroReturn) as? TwoRegisterInstruction
+        val returnsZero = scrollBody.getOrNull(zeroReturn)?.opcode == Opcode.NEG_FLOAT &&
+            scrollBody.getOrNull(zeroReturn + 1)?.getReference<MethodReference>()?.toString() ==
+            "Ljava/lang/Float;->valueOf(F)Ljava/lang/Float;" &&
+            scrollBody.getOrNull(zeroReturn + 3)?.opcode == Opcode.RETURN_OBJECT &&
+            blockedBackward?.opcode == Opcode.IF_EQZ && blockedBackward.target.location.index == zeroReturn
+        val zeroesDelta = zeroMove?.opcode == Opcode.MOVE && zeroMove.registerA == signChange?.registerA &&
+            zeroMove.registerB == forwardCmp?.registerC && zeroReturn == backward + 3 &&
+            scrollBody.getOrNull(zeroReturn + 1)?.opcode?.name?.startsWith("goto") == true &&
+            blockedBackward?.opcode == Opcode.IF_NEZ && blockedBackward.target.location.index == zeroReturn + 2
         if (backward != forward + 5 || (scrollBody[backward] as Instruction35c).registerC != receiver ||
             forwardCmp?.opcode != Opcode.CMPG_FLOAT || backwardCmp?.opcode != Opcode.CMPL_FLOAT ||
             forwardCmp.registerB != backwardCmp.registerB || forwardCmp.registerC != backwardCmp.registerC ||
             forwardGuard?.opcode != Opcode.IF_GEZ || backwardGuard?.opcode != Opcode.IF_LEZ ||
             forwardGuard.registerA != forwardCmp.registerA || backwardGuard.registerA != backwardCmp.registerA ||
-            forwardGuard.target.location.index != forward + 3 || backwardGuard.target.location.index != backward + 3 ||
+            forwardGuard.target.location.index != forward + 3 || backwardGuard.target.location.index != (if (zeroesDelta) zeroReturn + 2 else backward + 3) ||
             forwardResult?.opcode != Opcode.MOVE_RESULT || backwardResult?.opcode != Opcode.MOVE_RESULT ||
-            blockedForward?.opcode != Opcode.IF_EQZ || blockedBackward?.opcode != Opcode.IF_EQZ ||
+            blockedForward?.opcode != Opcode.IF_EQZ || blockedBackward == null ||
             blockedForward.registerA != forwardResult.registerA || blockedBackward.registerA != backwardResult.registerA ||
-            blockedBackward.target.location.index != zeroReturn ||
-            scrollBody.getOrNull(zeroReturn)?.opcode != Opcode.NEG_FLOAT ||
-            scrollBody.getOrNull(zeroReturn + 1)?.getReference<MethodReference>()?.toString() !=
-                "Ljava/lang/Float;->valueOf(F)Ljava/lang/Float;" ||
-            scrollBody.getOrNull(zeroReturn + 3)?.opcode != Opcode.RETURN_OBJECT ||
+            !(returnsZero || zeroesDelta) ||
             signChange?.opcode != Opcode.NEG_FLOAT || signChange.registerA != forwardCmp.registerB ||
             conversionResult?.opcode != Opcode.MOVE_RESULT || signChange.registerB != conversionResult.registerA ||
             receiver == signChange.registerA ||
-            scrollBody.getOrNull(forward - 5)?.getReference<MethodReference>()?.toString() != "Ljava/lang/Float;->floatValue()F") {
+            scrollBody.getOrNull(forward - signOffset - 2)?.getReference<MethodReference>()?.toString() != "Ljava/lang/Float;->floatValue()F") {
             throw PatchException("NewX exact LazyList signed scroll-attempt contract changed")
         }
         // Leave policy unset: the typed helper must fail if either new insertion point
@@ -217,7 +262,7 @@ val followingTimelineScrollIndicatorPatch = patch(
         }
 
         val jumpMatch = requireExactlyOne("NewX LazyList requestScrollToItem", Fingerprint(
-            definingClass = STATE, name = "j", returnType = "V", parameters = listOf("I", "I"),
+            definingClass = stateType, name = "j", returnType = "V", parameters = listOf("I", "I"),
         ).scopedMatchAll())
         val jump = batch.draft(jumpMatch.classDef, jumpMatch.method)
         val jumpBody = jump.instructions
@@ -225,7 +270,7 @@ val followingTimelineScrollIndicatorPatch = patch(
         if (tail?.opcode != Opcode.INVOKE_VIRTUAL || tail.registerCount != 4 ||
             tail.registerC != jump.p0Register || tail.registerD != jump.parameterRegister(0) ||
             tail.registerE != jump.parameterRegister(1) ||
-            tail.getReference<MethodReference>()?.toString() != "$STATE->l(IIZ)V" ||
+            tail.getReference<MethodReference>()?.toString() != "$stateType->l(IIZ)V" ||
             jumpBody.lastOrNull()?.opcode != Opcode.RETURN_VOID) {
             throw PatchException("NewX exact LazyList position request changed")
         }
@@ -234,19 +279,20 @@ val followingTimelineScrollIndicatorPatch = patch(
                 "->onProgrammaticScroll($OBJECT)V"), tail.registerC)
         }
 
+        val (headerClass, headerMethod) = requireExactlyOne("NewX Home X header placement owner", headers.filter { (_, method) ->
+            method.body().any { it.getReference<MethodReference>()?.let { ref ->
+                ref.definingClass == "Landroidx/compose/ui/a;" && ref.name == "d" } == true }
+        })
         val headerMatch = requireExactlyOne("NewX Home X header placement owner", Fingerprint(
-            definingClass = "Lcom/x/home/tabbed/a;", name = "o", returnType = "V",
-            parameters = listOf("Lcom/x/profilepicture/c;", "Lkotlin/jvm/functions/Function0;",
-                "Lkotlin/jvm/functions/Function0;", "Lkotlin/jvm/functions/Function0;",
-                "Lcom/x/home/tabbed/refresh/t;", "Z", "Lcom/x/home/f;", "Lkotlin/jvm/functions/Function0;",
-                MODIFIER, "Landroidx/compose/runtime/Composer;", "I"),
+            definingClass = headerClass.type, name = headerMethod.name, returnType = "V", parameters = headerMethod.types(),
         ).scopedMatchAll())
         val header = batch.draft(headerMatch.classDef, headerMatch.method)
         val fill = requireExactlyOne("NewX full-width Home X header", header.instructions.indices.filter { index ->
             val result = header.instructions.getOrNull(index + 1) as? OneRegisterInstruction
-            result?.registerA == 3 && result.opcode == Opcode.MOVE_RESULT_OBJECT &&
-                header.instructions[index].getReference<MethodReference>()?.toString() ==
-                "Landroidx/compose/foundation/layout/v3;->g(${MODIFIER}F)$MODIFIER"
+            val fillWidth = header.instructions[index].getReference<MethodReference>()
+            result?.registerA == 3 && result.opcode == Opcode.MOVE_RESULT_OBJECT && fillWidth != null &&
+                fillWidth.definingClass.startsWith("Landroidx/compose/foundation/layout/") &&
+                fillWidth.parameterTypes.map(CharSequence::toString) == listOf(MODIFIER, "F") && fillWidth.returnType == MODIFIER
         })
         val placedModifier = (header.instructions.getOrNull(fill + 1) as? OneRegisterInstruction)?.registerA
             ?: throw PatchException("Missing NewX Home header modifier")
@@ -268,68 +314,112 @@ val followingTimelineScrollIndicatorPatch = patch(
 
         // Observe the existing animation/placement-owned bottom bar in both native modes.
         // Preserve its stock callback, modifier chain, visibility, and Compose flags.
-        data class BottomSite(val owner: String, val name: String, val modifier: Int,
-                              val callback: Int, val composer: Int, val glass: Boolean)
-        for (track in listOf(
-            BottomSite("Lcom/x/ui/common/i4;", "a", 8, 1, 9, false),
-            BottomSite("Lcom/x/ui/common/glass/c;", "f", 1, 4, 5, true),
-        )) {
-            val barMatch = requireExactlyOne("NewX bottom navigation ${track.owner}", Fingerprint(
-                definingClass = track.owner, name = track.name, returnType = "V",
+        val regularBar = requireExactlyOne("NewX regular bottom navigation", buildList {
+            classDefForEach { owner ->
+                if (!owner.type.startsWith("Lcom/x/ui/common/") || owner.type.startsWith("Lcom/x/ui/common/glass/")) return@classDefForEach
+                owner.methods.filter { candidate ->
+                    candidate.name == "a" && candidate.returnType == "V" && candidate.types().contains(COMPOSER) &&
+                        candidate.body().any { it.getReference<MethodReference>()?.toString() == ON_PLACED } &&
+                        candidate.types().any { it.startsWith("Ldev/chrisbanes/haze/") }
+                }.forEach { add(owner.type) }
+            }
+        }.distinct())
+        for ((owner, name, glass) in listOf(Triple(regularBar, "a", false), Triple("Lcom/x/ui/common/glass/c;", "f", true))) {
+            val barMatch = requireExactlyOne("NewX bottom navigation $owner", Fingerprint(
+                definingClass = owner, name = name, returnType = "V",
             ).scopedMatchAll())
             val bar = batch.draft(barMatch.classDef, barMatch.method)
-            val placementSite = requireExactlyOne("NewX bottom navigation placement ${track.owner}",
+            val placementSite = requireExactlyOne("NewX bottom navigation placement $owner",
                 bar.instructions.indices.filter { index ->
-                    val call = bar.instructions[index] as? Instruction35c
-                    call?.registerCount == 2 && call.registerC == track.modifier &&
-                        call.registerD == track.callback &&
-                        call.getReference<MethodReference>()?.toString() == ON_PLACED
+                    bar.instructions[index].getReference<MethodReference>()?.toString() == ON_PLACED
                 })
+            val placement = bar.instructions[placementSite] as? Instruction35c
+                ?: throw PatchException("NewX native bottom placement call moved")
+            val modifierRegister = placement.registerC
+            val callbackRegister = placement.registerD
+            val composerRegister = (placementSite - 1 downTo maxOf(0, placementSite - 12)).firstNotNullOfOrNull { index ->
+                val call = bar.instructions[index] as? Instruction35c ?: return@firstNotNullOfOrNull null
+                call.registerC.takeIf { call.getReference<MethodReference>()?.definingClass == "Landroidx/compose/runtime/r0;" }
+            } ?: throw PatchException("NewX native bottom composer moved")
             val callbackCast = bar.instructions.getOrNull(placementSite - 1) as? OneRegisterInstruction
-            if (callbackCast?.opcode != Opcode.CHECK_CAST || callbackCast.registerA != track.callback) {
-                throw PatchException("NewX native bottom placement callback moved")
-            }
-            val wrapper = if (track.glass) "glassBottomPlacement" else "regularBottomPlacement"
-            bar.insertHook(placementSite, excludedRegisters = listOf(track.modifier, track.callback, track.composer),
+            if (placement.registerCount != 2 || callbackCast?.opcode != Opcode.CHECK_CAST ||
+                callbackCast.registerA != callbackRegister ||
+                composerRegister == callbackRegister || composerRegister == modifierRegister
+            ) throw PatchException("NewX native bottom placement callback moved")
+            val wrapper = if (glass) "glassBottomPlacement" else "regularBottomPlacement"
+            bar.insertHook(placementSite, excludedRegisters = listOf(modifierRegister, callbackRegister, composerRegister),
                 relocateBranchTargets = true) {
                 invokeStatic(methodReference("Lapp/morphe/extension/newx/timeline/FollowingTimelineThumb;->$wrapper($DRAW_BLOCK$OBJECT)$DRAW_BLOCK"),
-                    track.callback, track.composer)
-                moveResult(track.callback, DRAW_BLOCK)
+                    callbackRegister, composerRegister)
+                moveResult(callbackRegister, DRAW_BLOCK)
             }
         }
 
+        // Carry the exclusions through the same provider that created each measured
+        // row. A composition for another page/list must not reclassify older offsets.
+        val measureMatch = requireExactlyOne("NewX lazy measured row", Fingerprint(
+            definingClass = MEASURER, parameters = listOf("I", "J"),
+        ).scopedMatchAll())
+        val measured = batch.draft(measureMatch.classDef, measureMatch.method)
+        val measuredBody = measured.instructions
+        val measuredRow = measureMatch.method.returnType
+        fun fieldOf(owner: String, name: String) = requireExactlyOne("NewX measured-row field $owner->$name",
+            measuredBody.mapNotNull { it.getReference<FieldReference>() }
+                .filter { it.definingClass == owner && it.name == name }.distinctBy { it.toString() })
+        val providerField = fieldOf(MEASURER, "c")
+        val scopeField = fieldOf(providerField.type, "b")
+        val totalField = fieldOf(MEASURER, "h")
+        val scopeType = scopeField.type
+        val intervals = requireExactlyOne("NewX lazy scope interval list", buildList {
+            classDefForEach { owner ->
+                if (owner.type == scopeType) owner.fields.filter { it.name == "c" }.forEach { add(it.type) }
+            }
+        })
+        val returned = measuredBody.lastOrNull() as? OneRegisterInstruction
+        val constructor = measuredBody.getOrNull(measuredBody.size - 2) as? Instruction3rc
+        if (returned?.opcode != Opcode.RETURN_OBJECT || constructor?.opcode != Opcode.INVOKE_DIRECT_RANGE ||
+            constructor.startRegister != returned.registerA ||
+            constructor.getReference<MethodReference>()?.let { it.definingClass == measuredRow && it.name == "<init>" } != true ||
+            measuredBody.count { it.opcode == Opcode.RETURN_OBJECT } != 1 ||
+            totalField.type != "I") throw PatchException("NewX measured-row provider/return contract changed")
         // Witness exactly the synthetic outer rows stock really emits, including the
         // arm where stock assigns a null content type. Never alter keys, types, list
         // contents, paging predicates or the consumed draw/scroll paths.
+        val (itemClass, _) = requireExactlyOne("NewX timeline item builder", itemBuilders)
         val items = requireExactlyOne("NewX timeline item builder", Fingerprint(
-            definingClass = "Lcom/x/urt/ui/s1;", name = "invoke", returnType = OBJECT,
-            parameters = listOf(OBJECT),
+            definingClass = itemClass.type, name = "invoke", returnType = OBJECT, parameters = listOf(OBJECT),
         ).scopedMatchAll())
         val builder = batch.draft(items.classDef, items.method)
         val builderBody = builder.instructions
-        val pagingMarker = "Lcom/x/urt/ui/m1;->PagingIndicator:Lcom/x/urt/ui/m1;"
-        val pagingAdd = "$SCOPE_INTERFACE->c(${SCOPE_INTERFACE}Ljava/lang/String;${OBJECT}Lkotlin/jvm/functions/Function3;I)V"
-        val footerAdd = "$SCOPE_INTERFACE->a($OBJECT${OBJECT}Lkotlin/jvm/functions/Function3;)V"
+        // The item builder casts its argument to the public scope interface before appending rows.
+        val scopeCast = builderBody.getOrNull(2) as? OneRegisterInstruction
+        val scopeInterface = builderBody.getOrNull(2)?.getReference<TypeReference>()?.type
+        if (scopeCast?.opcode != Opcode.CHECK_CAST || scopeCast.registerA != 1 || scopeInterface == null ||
+            !scopeInterface.startsWith("Landroidx/compose/foundation/lazy/")
+        ) throw PatchException("NewX timeline item builder scope contract changed")
+        val addContentTyped = listOf(scopeInterface, "Ljava/lang/String;", OBJECT, "Lkotlin/jvm/functions/Function3;", "I")
+        val addContent = listOf(OBJECT, OBJECT, "Lkotlin/jvm/functions/Function3;")
+        fun Int.appends(parameters: List<String>) = builderBody[this].getReference<MethodReference>()?.let {
+            it.definingClass == scopeInterface && it.returnType == "V" &&
+                it.parameterTypes.map(CharSequence::toString) == parameters
+        } == true
         val paging = builderBody.indices.filter { i ->
-            builderBody[i].opcode == Opcode.INVOKE_STATIC &&
-                builderBody[i].getReference<MethodReference>()?.toString() == pagingAdd &&
-                (maxOf(0, i - 17) until i).any { j ->
-                    builderBody[j].getReference<FieldReference>()?.toString() == pagingMarker
+            builderBody[i].opcode == Opcode.INVOKE_STATIC && i.appends(addContentTyped) &&
+                (maxOf(0, i - 27) until i).any { j ->
+                    builderBody[j].getReference<FieldReference>()?.name == "PagingIndicator"
                 }
         }
         val footer = requireExactlyOne("NewX outer timeline footer append", builderBody.indices.filter { i ->
             val call = builderBody[i] as? Instruction35c
             val key = builderBody.getOrNull(i - 1) as? OneRegisterInstruction
             call?.opcode == Opcode.INVOKE_INTERFACE && key?.opcode == Opcode.CONST_STRING &&
-                call.registerD == key.registerA && call.getReference<MethodReference>()?.toString() == footerAdd &&
+                call.registerD == key.registerA && i.appends(addContent) &&
                 builderBody[i - 1].getReference<StringReference>()?.string == "timeline_footer_key"
         })
         if (paging.size != 2 || paging[1] >= footer) {
             throw PatchException("NewX top and bottom paging-row append contracts changed")
         }
-        val scopeCast = builderBody.getOrNull(2) as? OneRegisterInstruction
-        if (scopeCast?.opcode != Opcode.CHECK_CAST || scopeCast.registerA != 1 ||
-            !builder.provesParameterValue(2, 1, builder.parameterRegister(0))) {
+        if (!builder.provesParameterValue(2, 1, builder.parameterRegister(0))) {
             throw PatchException("NewX timeline item builder scope contract changed")
         }
         for (site in (paging + footer).sortedDescending()) {
@@ -339,61 +429,48 @@ val followingTimelineScrollIndicatorPatch = patch(
             builder.insertHook(site + 1, excludedRegisters = listOf(1), relocateBranchTargets = false) {
                 // A branch that skipped the stock append must also skip this observation.
                 val temp = scratchRegister(RegisterLimit.FOUR_BIT)
-                instanceOf(temp, 1, SCOPE)
+                instanceOf(temp, 1, scopeType)
                 ifEqz(temp, Target.Original)
                 move(temp, 1, OBJECT)
-                checkCast(temp, SCOPE)
-                iget(temp, temp, fieldReference("$SCOPE->c:Landroidx/appcompat/widget/y;"))
-                iget(temp, temp, fieldReference("Landroidx/appcompat/widget/y;->a:I"))
+                checkCast(temp, scopeType)
+                iget(temp, temp, fieldReference("$scopeType->c:$intervals"))
+                iget(temp, temp, fieldReference("$intervals->a:I"))
                 invokeStatic(methodReference("$ROWS->excludeLastAddedRow(${OBJECT}I)V"), 1, temp)
             }
         }
 
-        // Carry the exclusions through the same provider that created each measured
-        // row. A composition for another page/list must not reclassify older offsets.
-        val measureMatch = requireExactlyOne("NewX lazy measured row", Fingerprint(
-            definingClass = MEASURER, name = "L", returnType = MEASURED_ROW,
-            parameters = listOf("I", "J"),
-        ).scopedMatchAll())
-        val measured = batch.draft(measureMatch.classDef, measureMatch.method)
-        val measuredBody = measured.instructions
-        val returned = measuredBody.lastOrNull() as? OneRegisterInstruction
-        val constructor = measuredBody.getOrNull(measuredBody.size - 2) as? Instruction3rc
-        if (returned?.opcode != Opcode.RETURN_OBJECT || constructor?.opcode != Opcode.INVOKE_DIRECT_RANGE ||
-            constructor.startRegister != returned.registerA ||
-            constructor.getReference<MethodReference>()?.let { it.definingClass == MEASURED_ROW && it.name == "<init>" } != true ||
-            measuredBody.count { it.opcode == Opcode.RETURN_OBJECT } != 1 ||
-            !listOf("$MEASURER->c:$PROVIDER", "$PROVIDER->b:$SCOPE", "$MEASURER->h:I").all { descriptor ->
-                measuredBody.any { it.getReference<FieldReference>()?.toString() == descriptor }
-            }) throw PatchException("NewX measured-row provider/return contract changed")
         val resultReg = returned.registerA
         val measureThis = measured.p0Register
         measured.insertHook(measuredBody.size - 1, excludedRegisters = listOf(resultReg, measureThis)) {
             val provider = scratchRegister(RegisterLimit.FOUR_BIT)
             val total = scratchRegister(RegisterLimit.FOUR_BIT)
             move(provider, measureThis, MEASURER)
-            iget(total, provider, fieldReference("$MEASURER->h:I"))
-            iget(provider, provider, fieldReference("$MEASURER->c:$PROVIDER"))
-            iget(provider, provider, fieldReference("$PROVIDER->b:$SCOPE"))
+            iget(total, provider, fieldReference(totalField.toString()))
+            iget(provider, provider, fieldReference(providerField.toString()))
+            iget(provider, provider, fieldReference(scopeField.toString()))
             invokeStatic(methodReference("$ROWS->measured($OBJECT${OBJECT}I)V"), provider, resultReg, total)
         }
 
         method.insertHook(index = 0, relocateBranchTargets = false) {
             invokeStatic(methodReference("$DEVICE_DIAG->timelineRoot()V"))
         }
-        for ((owner, name, probe) in listOf(
-            Triple(RENDERER, "c", "listRenderer"),
-            Triple("Lcom/x/home/tabbed/a;", "i", "homeScaffoldI"),
-            Triple("Lcom/x/home/tabbed/a;", "j", "homeScaffoldJ"),
-        )) {
+        // Diagnostics only. The Home scaffold composables move between classes on each build.
+        val scaffoldProbes = if (headerClass.type != "Lcom/x/home/tabbed/a;") emptyList() else listOf(
+            Triple(headerClass.type, "i", "homeScaffoldI"),
+            Triple(headerClass.type, "j", "homeScaffoldJ"),
+        )
+        for ((owner, name, probe) in listOf(Triple(rendererType, listMethod.name, "listRenderer")) + scaffoldProbes) {
             val hits = Fingerprint(definingClass = owner, name = name).scopedMatchAll()
-            if (hits.isEmpty()) throw PatchException("Missing device diagnostic probe: $owner->$name")
             hits.distinctBy { it.method }.forEach { entry ->
                 batch.draft(entry.classDef, entry.method).insertHook(index = 0, relocateBranchTargets = false) {
                     invokeStatic(methodReference("$DEVICE_DIAG->$probe()V"))
                 }
             }
         }
+        mutableClassDefBy("Lapp/morphe/extension/newx/timeline/FollowingTimelineThumb;")
+            .methods.single { it.name == "hostNames" }.returnEarly(
+                resolveAttachedCheck() + "|" + measuredRow.removeSurrounding("L", ";").replace('/', '.'),
+            )
         batch.commit()
     }
 }
