@@ -86,7 +86,10 @@ private fun Method.constantAt(index: Int, register: Int): Int? {
         val (at, wanted) = state
         val instruction = code[at]
         var source = wanted
-        if (instruction.opcode.setsRegister() && (instruction as OneRegisterInstruction).registerA == wanted) {
+        val written = if (instruction.opcode.setsRegister()) {
+            (instruction as? OneRegisterInstruction)?.registerA ?: return null
+        } else null
+        if (written == wanted) {
             if (instruction is NarrowLiteralInstruction) {
                 values += instruction.narrowLiteral
                 continue

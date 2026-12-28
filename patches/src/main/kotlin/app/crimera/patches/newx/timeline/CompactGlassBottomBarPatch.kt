@@ -226,14 +226,35 @@ private fun MethodReference?.isGlassSurface(): Boolean {
     return types.size == 12 && types[0] == MOD && types[1] == FUNCTION && types[9] == COMPOSER
 }
 
+private const val DRAW_SCOPE_CLASS = "Landroidx/compose/ui/graphics/drawscope/d;"
+
+/**
+ * The draw scope's size getter among [calls]. The scope also has a center getter with the same
+ * shape, which derives its value from the size, so require a plain read of the draw context.
+ */
+internal fun drawScopeSizeGetter(calls: List<MethodReference>, scope: ClassDef): String {
+    val name = requireExactlyOne("Compose draw scope size getter", calls
+        .filter { it.definingClass == DRAW_SCOPE_CLASS && it.parameterTypes.isEmpty() && it.returnType == "J" }
+        .map { it.name }.distinct())
+    val getter = requireExactlyOne("Compose draw scope size declaration", scope.methods.filter {
+        it.name == name && it.returnType == "J" && it.parameterTypes.isEmpty()
+    })
+    if (getter.implementation?.instructions?.none { it.opcode == Opcode.INVOKE_STATIC } != true) {
+        throw PatchException("Compose draw scope size getter derives its value: $name")
+    }
+    return name
+}
+
 /** Hands the in-app draw bridge the Compose names it reflects on. */
 private fun registerGlassDrawScopes(drawScope: String, classDefBy: (String) -> ClassDef) {
     val indicator = requireExactlyOne("NewX native glass indicator draw", glassIndicatorDraw().scopedMatchAll())
     val scopeCalls = indicator.originalMethod.implementation!!.instructions
         .mapNotNull { it.getReference<MethodReference>() }
-        .filter { it.definingClass == "Landroidx/compose/ui/graphics/drawscope/d;" && it.parameterTypes.isEmpty() }
-    val size = scopeCalls.first { it.returnType == "J" }.name
-    val context = scopeCalls.first { !it.returnType.startsWith("Landroidx/") && it.returnType.startsWith("L") }
+        .filter { it.definingClass == DRAW_SCOPE_CLASS && it.parameterTypes.isEmpty() }
+    val size = drawScopeSizeGetter(scopeCalls, classDefBy(DRAW_SCOPE_CLASS))
+    val context = requireExactlyOne("Compose draw context getter", scopeCalls
+        .filter { !it.returnType.startsWith("Landroidx/") && it.returnType.startsWith("L") }
+        .distinctBy { it.name + it.returnType })
     val canvasType = requireExactlyOne("Compose Android canvas", Fingerprint(
         definingClass = "Landroidx/compose/ui/graphics/", returnType = "V", parameters = emptyList(),
         custom = { m, classDef ->

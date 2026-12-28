@@ -84,7 +84,10 @@ class SettingsAggregateValidationTest {
     @Test
     fun `version split theme patches never target the same app version`() {
         fun versions(patch: Patch) = patch.compatibility!!.flatMap { it.targets }.map { it.version }.toSet()
-        assertEquals(emptySet(), versions(dynamicColorPatch) intersect versions(scheduledDarkThemesPatch))
+        val stock = versions(dynamicColorPatch)
+        val scheduled = versions(scheduledDarkThemesPatch)
+        assertTrue(stock.isNotEmpty() && scheduled.isNotEmpty())
+        assertEquals(emptySet(), stock intersect scheduled)
     }
 
     @Test

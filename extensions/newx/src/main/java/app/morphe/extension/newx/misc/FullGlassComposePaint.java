@@ -59,7 +59,10 @@ public final class FullGlassComposePaint {
             }
             if (found == null) return null;
             Method roundRect = found;
-            float density = android.content.res.Resources.getSystem().getDisplayMetrics().density;
+            // Ask the draw scope for its own density, so external displays and per-window
+            // density keep the right width.
+            String[] toPx = GlassComposeHighlight.toPxName().split("\\|");
+            Method px = Class.forName(toPx[0], false, loader).getMethod(toPx[1], float.class);
             Object unit = Class.forName("kotlin.Unit", false, loader).getField("a").get(null);
             if (unit == null) return null;
             Function1<Object, Object> painter = target -> {
@@ -67,6 +70,7 @@ public final class FullGlassComposePaint {
                     long size = (Long) bounds.invoke(target);
                     float slot = Float.intBitsToFloat((int) (size >>> 32));
                     float height = Float.intBitsToFloat((int) size);
+                    float density = (Float) px.invoke(target, 1f);
                     float paintedWidth = width(slot, height, density);
                     if (paintedWidth > 0) {
                         roundRect.invoke(null, target, ClassicComposeIcon.fullGlassBackground(composeIcon, BLUE),

@@ -279,10 +279,11 @@ private fun registerBridgeNames(batch: DetachedNewXMethodBatch, data: String, fa
         custom = { method, _ -> AccessFlags.STATIC.isSet(method.accessFlags) },
     ).scopedMatchAll()).originalMethod
     fun String.dotted() = removeSurrounding("L", ";").replace('/', '.')
-    val size = requireExactlyOne("NewX native glass indicator draw", glassIndicatorDraw().scopedMatchAll()).originalMethod
-        .implementation!!.instructions.mapNotNull { it.getReference<MethodReference>() }.first {
-            it.definingClass == "Landroidx/compose/ui/graphics/drawscope/d;" && it.parameterTypes.isEmpty() && it.returnType == "J"
-        }.name
+    val indicator = requireExactlyOne("NewX native glass indicator draw", glassIndicatorDraw().scopedMatchAll())
+    val size = drawScopeSizeGetter(
+        indicator.originalMethod.implementation!!.instructions.mapNotNull { it.getReference<MethodReference>() },
+        classDefBy("Landroidx/compose/ui/graphics/drawscope/d;"),
+    )
     // The wide Compose button draws the item's own content with drawContent() by name, during a
     // draw pass. Prove the name here, so a rename fails the patch instead of the app.
     val contentScopes = mutableListOf<ClassDef>()

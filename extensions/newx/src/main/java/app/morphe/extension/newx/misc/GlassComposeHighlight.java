@@ -17,7 +17,7 @@ public final class GlassComposeHighlight {
     private GlassComposeHighlight() {}
 
     /** Density's dp to pixel method as "class|method", set by the patch from X's own glass code. */
-    private static String toPxName() {
+    static String toPxName() {
         return "androidx.compose.ui.unit.c|f1";
     }
 
