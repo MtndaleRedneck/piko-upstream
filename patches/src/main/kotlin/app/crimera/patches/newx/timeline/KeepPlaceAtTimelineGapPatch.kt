@@ -1,5 +1,6 @@
 package app.crimera.patches.newx.timeline
 
+import app.morphe.patcher.patch.classDefBy
 import app.crimera.bytecode.Target
 import app.crimera.bytecode.RegisterLimit
 import app.crimera.bytecode.insertHook
@@ -297,13 +298,29 @@ val keepPlaceAtTimelineGapPatch = patch(
         }).type
         val (drawWithContentOwner, drawWithContent) = resolveDrawWithContent()
         val attached = resolveAttachedCheck()
-        requireHostMembers(content.type, "g", "d")
-        requireHostMembers(rowClass.type, "a", "b:Z", "d:Lkotlin/jvm/functions/Function1;")
-        requireHostMembers(sink, "b")
-        requireHostMembers(presenter.type, "b", "c")
-        requireHostMembers(cursorType, "b:J", "c:Ljava/lang/String;", "d", "f:Ljava/lang/String;", "g")
-        requireHostMembers(key, "a:Ljava/lang/String;", "b:J")
-        requireHostMembers(eventType, "a")
+        val immutable = "Lkotlinx/collections/immutable/"
+        val cursorId = labelledField(cursorType, ", entryId=")
+        val cursorStrings = classDefBy(cursorType).fields.filter {
+            !AccessFlags.STATIC.isSet(it.accessFlags) && it.type == "Ljava/lang/String;" && it.name != cursorId
+        }
+        // Everything below is appended to the bridge's name list, in the order Names reads it.
+        val members = listOf(
+            onlyField("NewX timeline kind", content.type) { it.startsWith(GAP_MODELS) && isEnumType(it) },
+            onlyField("NewX timeline items", content.type) { it.startsWith(immutable) },
+            onlyField("NewX cursor row item", rowClass.type) { it == cursorType },
+            labelledField(rowClass.type, ", isLoadingContentForCursor="),
+            onlyField("NewX cursor row sink", rowClass.type) { it == GAP_CALLBACK },
+            onlyField("NewX cursor presenter item", presenter.type) { it == cursorType },
+            onlyField("NewX cursor presenter repository", presenter.type) { it == repoInterface },
+            cursorId,
+            onlyField("NewX cursor sort index", cursorType) { it == "J" },
+            labelledField(cursorType, ", hostingModuleMetadata="),
+            requireExactlyOne("NewX cursor value", cursorStrings).name,
+            onlyField("NewX cursor kind", cursorType) { it.startsWith(GAP_MODELS) && isEnumType(it) },
+            onlyField("NewX row key id", key) { it == "Ljava/lang/String;" },
+            onlyField("NewX row key order", key) { it == "J" },
+            onlyField("NewX cursor click item", eventType) { it == cursorType },
+        ) + resolveWindowBoundsFields()
         requireHostMembers("Landroidx/compose/ui/layout/n;", "t(Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function1;)", "g(Landroidx/compose/ui/layout/h0;Z)")
         requireHostMembers("Landroidx/compose/ui/layout/h0;", "$attached():Z")
         requireHostMembers(stateType, "h()", "a():Z", "h:F", "e")
@@ -311,7 +328,7 @@ val keepPlaceAtTimelineGapPatch = patch(
             listOf(content.type.dotted(), loader.owner.type.dotted(), rowClass.type.dotted(), sink.dotted(),
                 presenter.type.dotted(), key.dotted(), eventType.dotted(), stateType.dotted(),
                 drawWithContentOwner.dotted(), drawWithContent, attached, loader.field, loader.active, loader.closing,
-            ).joinToString("|"),
+            ).plus(members).joinToString("|"),
         )
         // The scrollbar also annotates this entry. Edit the indexed live method in
         // place so its dormant fingerprint does not retain a replaced method object.

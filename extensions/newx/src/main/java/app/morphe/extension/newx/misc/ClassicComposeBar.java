@@ -333,7 +333,7 @@ public final class ClassicComposeBar {
         @Override public Object invoke(Object proxy, Method method, Object[] args) {
             String name = method.getName();
             String[] host = hostNames().split("\\|");
-            if (args == null && host.length == 10) {
+            if (args == null && host.length == 12) {
                 if (name.equals(host[0])) { mount(); return null; } // stock Compose onRemembered
                 if (name.equals(host[1])) { unmount(); return null; } // stock Compose onForgotten
                 if (name.equals(host[2])) return null; // stock Compose onAbandoned, was never mounted
@@ -529,7 +529,7 @@ public final class ClassicComposeBar {
         Access(Class<?> composer) throws ReflectiveOperationException {
             ClassLoader l = composer.getClassLoader();
             String[] host = hostNames().split("\\|");
-            if (host.length != 10) throw new NoSuchMethodException("Compose names were not patched in");
+            if (host.length != 12) throw new NoSuchMethodException("Compose names were not patched in");
             observer = Class.forName(host[7], false, l);
             observer.getMethod(host[0]); observer.getMethod(host[1]); observer.getMethod(host[2]);
             start = composer.getMethod("n0", int.class);
@@ -550,8 +550,8 @@ public final class ClassicComposeBar {
             stateGet = stateFactory.getReturnType().getMethod("getValue");
             stateSet = stateFactory.getReturnType().getMethod("setValue", Object.class);
             tabData = Class.forName(host[5], false, l).getConstructor(int.class, boolean.class);
-            badge = tabData.getDeclaringClass().getField("a");
-            fabKind = Class.forName(host[6], false, l).getField("h");
+            badge = tabData.getDeclaringClass().getField(host[10]);
+            fabKind = Class.forName(host[6], false, l).getField(host[11]);
         }
 
         /** The hosting view. Its local's field name differs between builds, so find it by value. */

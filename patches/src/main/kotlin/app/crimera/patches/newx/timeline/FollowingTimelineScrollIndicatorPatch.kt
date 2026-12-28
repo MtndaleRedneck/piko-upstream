@@ -481,7 +481,7 @@ val followingTimelineScrollIndicatorPatch = patch(
                     requireHostMembers(layoutInfo, "a", "n:Ljava/util/List;", "o:I", "p:I", "q:I", "r:Z", "s", "t:I")
                     listOf(attached, measuredRow.removeSurrounding("L", ";").replace('/', '.'),
                         remember.observer, remember.remembered, remember.forgotten, remember.abandoned,
-                        remember.read, remember.write).joinToString("|")
+                        remember.read, remember.write).plus(resolveWindowBoundsFields()).joinToString("|")
                 },
             )
         batch.commit()

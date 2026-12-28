@@ -44,7 +44,12 @@ public final class TimelineGapBridge {
         static final String[] ALL = hostNames().split("\\|");
         static final String CONTENT = at(0), REPO = at(1), ROW = at(2), SINK = at(3), PRESENTER = at(4),
                 KEY = at(5), EVENT = at(6), STATE = at(7), DRAW = at(8), DRAW_WITH_CONTENT = at(9),
-                ATTACHED = at(10), MANAGER = at(11), ACTIVE = at(12), CLOSING = at(13);
+                ATTACHED = at(10), MANAGER = at(11), ACTIVE = at(12), CLOSING = at(13),
+                KIND = at(14), ITEMS = at(15), ROW_ITEM = at(16), ROW_LOADING = at(17), ROW_SINK = at(18),
+                PRESENTER_ITEM = at(19), PRESENTER_REPO = at(20), CURSOR_ID = at(21), CURSOR_ORDER = at(22),
+                CURSOR_MODULE = at(23), CURSOR_VALUE = at(24), CURSOR_KIND = at(25), KEY_ID = at(26),
+                KEY_ORDER = at(27), EVENT_ITEM = at(28), LEFT = at(29), TOP = at(30), RIGHT = at(31),
+                BOTTOM = at(32);
         private static String at(int index) { return index < ALL.length ? ALL[index] : ""; }
     }
 
@@ -347,7 +352,7 @@ public final class TimelineGapBridge {
     }
 
     private static final class Access {
-        final Field kind, timelineItems, cursor, loading, sink, sinkPresenter, presenterCursor, presenterRepo, eventModel;
+        final Field kind, timelineItems, cursor, loading, sink, presenterCursor, presenterRepo, eventModel;
         final Field cursorId, cursorOrder, cursorModule, cursorValue, cursorKind, rowKeyId, rowKeyOrder;
         final Field activeLoad, closing, manager, position, pendingDelta, positionKey, rows, start, end, reverse, orientation;
         final Method consume, onPlaced, drawWithContent, attached, inWindow;
@@ -356,7 +361,7 @@ public final class TimelineGapBridge {
         final Method measure, scrolling, setPosition;
         private Method count, keyAt, cachedIndex;
         final Field top, left, right, bottom;
-        final Class<?> cursorType, event;
+        final Class<?> cursorType, event, sinkType;
         final Object viewLocal;
 
         Access(Class<?> composerType) throws ReflectiveOperationException {
@@ -370,19 +375,21 @@ public final class TimelineGapBridge {
             if (consumer == null) throw new NoSuchMethodException("Composer.m");
             consume = consumer;
             Class<?> content = load(l, Names.CONTENT);
-            kind = content.getField("g"); timelineItems = content.getField("d");
+            kind = content.getField(Names.KIND); timelineItems = content.getField(Names.ITEMS);
             Class<?> cursorRow = load(l, Names.ROW);
-            cursor = cursorRow.getField("a"); loading = cursorRow.getField("b"); sink = cursorRow.getField("d");
-            sinkPresenter = load(l, Names.SINK).getField("b");
+            cursor = cursorRow.getField(Names.ROW_ITEM); loading = cursorRow.getField(Names.ROW_LOADING);
+            sink = cursorRow.getField(Names.ROW_SINK);
+            sinkType = load(l, Names.SINK);
             Class<?> presenter = load(l, Names.PRESENTER);
-            presenterCursor = presenter.getField("b"); presenterRepo = presenter.getField("c");
+            presenterCursor = presenter.getField(Names.PRESENTER_ITEM); presenterRepo = presenter.getField(Names.PRESENTER_REPO);
             cursorType = cursor.getType();
-            cursorId = cursorType.getField("c"); cursorOrder = cursorType.getField("b"); cursorModule = cursorType.getField("d");
-            cursorValue = cursorType.getField("f"); cursorKind = cursorType.getField("g");
+            cursorId = cursorType.getField(Names.CURSOR_ID); cursorOrder = cursorType.getField(Names.CURSOR_ORDER);
+            cursorModule = cursorType.getField(Names.CURSOR_MODULE);
+            cursorValue = cursorType.getField(Names.CURSOR_VALUE); cursorKind = cursorType.getField(Names.CURSOR_KIND);
             Class<?> keyClass = load(l, Names.KEY);
-            rowKeyId = keyClass.getField("a"); rowKeyOrder = keyClass.getField("b");
+            rowKeyId = keyClass.getField(Names.KEY_ID); rowKeyOrder = keyClass.getField(Names.KEY_ORDER);
             event = load(l, Names.EVENT);
-            eventModel = event.getField("a");
+            eventModel = event.getField(Names.EVENT_ITEM);
             manager = load(l, Names.REPO).getField(Names.MANAGER);
             activeLoad = manager.getType().getField(Names.ACTIVE); closing = manager.getType().getField(Names.CLOSING);
             Class<?> modifier = load(l, "androidx.compose.ui.Modifier");
@@ -390,7 +397,8 @@ public final class TimelineGapBridge {
             onPlaced = layout.getMethod("t", modifier, Function1.class);
             attached = coords.getMethod(Names.ATTACHED); inWindow = layout.getMethod("g", coords, boolean.class);
             Class<?> bounds = inWindow.getReturnType();
-            left = bounds.getField("a"); top = bounds.getField("b"); right = bounds.getField("c"); bottom = bounds.getField("d");
+            left = bounds.getField(Names.LEFT); top = bounds.getField(Names.TOP);
+            right = bounds.getField(Names.RIGHT); bottom = bounds.getField(Names.BOTTOM);
             drawWithContent = load(l, Names.DRAW).getMethod(Names.DRAW_WITH_CONTENT, modifier, Function1.class);
             Class<?> state = load(l, Names.STATE);
             measure = state.getMethod("h"); scrolling = state.getMethod("a"); pendingDelta = state.getField("h");
@@ -416,6 +424,17 @@ public final class TimelineGapBridge {
             count = type.getMethod("a"); keyAt = type.getMethod("d", int.class);
             cachedIndex = type.getMethod("c", Object.class);
         }
+        // The sink is a shared synthetic lambda, so the captured presenter is found by its class.
+        Object sinkPresenter(Object callback) throws ReflectiveOperationException {
+            if (!sinkType.isInstance(callback)) return null;
+            for (Field field : sinkType.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+                field.setAccessible(true);
+                Object value = field.get(callback);
+                if (value != null && named(value, Names.PRESENTER)) return value;
+            }
+            return null;
+        }
         static Class<?> load(ClassLoader l, String name) throws ReflectiveOperationException { return Class.forName(name, false, l); }
         Object localView(Object composer) throws ReflectiveOperationException { return consume.invoke(composer, viewLocal); }
         boolean idle(Object state) throws ReflectiveOperationException {
@@ -426,7 +445,7 @@ public final class TimelineGapBridge {
         Binding binding(Object model, Object callback) throws ReflectiveOperationException {
             Gap gap = gap(model);
             if (gap == null || !named(callback, Names.SINK)) return null;
-            Object presenter = sinkPresenter.get(callback);
+            Object presenter = sinkPresenter(callback);
             if (!named(presenter, Names.PRESENTER) || !gap.equals(gap(presenterCursor.get(presenter)))) return null;
             Object repo = presenterRepo.get(presenter);
             return named(repo, Names.REPO) ? new Binding(model, callback, repo, gap) : null;

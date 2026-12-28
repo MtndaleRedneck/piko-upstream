@@ -500,11 +500,12 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
     }
 
     /**
-     * "isAttached|measured row class|observer class|remembered|forgotten|abandoned|read|write",
+     * "isAttached|measured row class|observer class|remembered|forgotten|abandoned|read|write|
+     * bounds left|top|right|bottom",
      * set by the patch because X renames them per build.
      */
     private static String hostNames() {
-        return "K|androidx.compose.foundation.lazy.y|androidx.compose.runtime.y2|f|g|c|Y|y0";
+        return "K|androidx.compose.foundation.lazy.y|androidx.compose.runtime.y2|f|g|c|Y|y0|a|b|c|d";
     }
 
     /** CompositionLocal reads; the local's base class is renamed per build. */
@@ -1068,10 +1069,10 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
             // unrelated layout flag.
             isAttached = coords.getMethod(names[0]);
             inWindow = Class.forName("androidx.compose.ui.layout.n", false, loader).getMethod("g", coords, boolean.class);
-            left = inWindow.getReturnType().getField("a");
-            right = inWindow.getReturnType().getField("c");
-            top = inWindow.getReturnType().getField("b");
-            bottom = inWindow.getReturnType().getField("d");
+            left = inWindow.getReturnType().getField(names[8]);
+            right = inWindow.getReturnType().getField(names[10]);
+            top = inWindow.getReturnType().getField(names[9]);
+            bottom = inWindow.getReturnType().getField(names[11]);
             measure = state.getMethod("h");
             Class<?> metrics = measure.getReturnType();
             firstMeasured = metrics.getField("a");
