@@ -283,6 +283,17 @@ private fun registerBridgeNames(batch: DetachedNewXMethodBatch, data: String, fa
         .implementation!!.instructions.mapNotNull { it.getReference<MethodReference>() }.first {
             it.definingClass == "Landroidx/compose/ui/graphics/drawscope/d;" && it.parameterTypes.isEmpty() && it.returnType == "J"
         }.name
+    // The wide Compose button draws the item's own content with drawContent() by name, during a
+    // draw pass. Prove the name here, so a rename fails the patch instead of the app.
+    val contentScopes = mutableListOf<ClassDef>()
+    classDefForEach { classDef ->
+        if (classDef.type.startsWith("Landroidx/compose/ui/node/") &&
+            classDef.interfaces.contains("Landroidx/compose/ui/graphics/drawscope/d;") &&
+            classDef.methods.any { it.name == "a" && it.returnType == "V" && it.parameterTypes.isEmpty() }
+        ) contentScopes += classDef
+    }
+    requireExactlyOne("Compose content draw scope", contentScopes)
+
     val names = listOf(remembered, forgotten, abandoned, factory.definingClass.dotted(), factory.name,
         data.dotted(), fabContent.dotted()).joinToString("|")
     for ((type, method, value) in listOf(
