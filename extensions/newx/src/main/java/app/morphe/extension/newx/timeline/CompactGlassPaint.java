@@ -1,5 +1,6 @@
 package app.morphe.extension.newx.timeline;
 
+import app.morphe.extension.newx.utils.HostUnit;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -49,6 +50,13 @@ public final class CompactGlassPaint {
         canvasName = canvas;
     }
 
+    /** "save|restore|translate|scale|drawContent|animation value field" */
+    private static volatile String[] canvasCalls;
+
+    public static void registerCanvas(String names) {
+        canvasCalls = names.split("\\|");
+    }
+
     // One composition shape per process; don't latch a false value before settings are loaded.
     private static class Choice {
         static final boolean ENABLED = SettingsRegistry.getBooleanOrDefault(SETTING, false);
@@ -62,12 +70,7 @@ public final class CompactGlassPaint {
             Class<?> scope = layerScope;
             Method scaleX = scope.getMethod("p", float.class);
             Method scaleY = scope.getMethod("q", float.class);
-            Class<?> unitType = Class.forName("kotlin.Unit", false, host);
-            Field singleton;
-            try { singleton = unitType.getDeclaredField("a"); }
-            catch (NoSuchFieldException ignored) { singleton = unitType.getDeclaredField("INSTANCE"); }
-            singleton.setAccessible(true);
-            Object unit = unitType.cast(singleton.get(null));
+            Object unit = HostUnit.of(host);
             if (unit == null) return null;
             return layer = target -> {
                 try {
@@ -115,7 +118,7 @@ public final class CompactGlassPaint {
 
     private record Backdrop(Object transition, boolean home, Field progress, Method value) {
         Backdrop(Object transition, boolean home) throws ReflectiveOperationException {
-            this(transition, home, transition.getClass().getField("b"));
+            this(transition, home, transition.getClass().getField(canvasCalls[5]));
         }
 
         private Backdrop(Object transition, boolean home, Field progress) throws ReflectiveOperationException {
@@ -141,15 +144,15 @@ public final class CompactGlassPaint {
     private static Function1<Object, Object> paint(Object composer, int kind, Backdrop backdrop) {
         try {
             Class<?> scope = drawScope;
-            Method drawContent = scope.getMethod("a");
+            Method drawContent = scope.getMethod(canvasCalls[4]);
             Method size = scope.getMethod(sizeName);
             Method context = scope.getMethod(contextName);
             Method canvas = context.getReturnType().getMethod(canvasName);
             Class<?> canvasType = canvas.getReturnType();
-            Method save = canvasType.getMethod("m");
-            Method restore = canvasType.getMethod("j");
-            Method translate = canvasType.getMethod("b", float.class, float.class);
-            Method scale = canvasType.getMethod("h", float.class, float.class);
+            Method save = canvasType.getMethod(canvasCalls[0]);
+            Method restore = canvasType.getMethod(canvasCalls[1]);
+            Method translate = canvasType.getMethod(canvasCalls[2], float.class, float.class);
+            Method scale = canvasType.getMethod(canvasCalls[3], float.class, float.class);
             return target -> {
                 Object nativeCanvas = null;
                 boolean saved = false;

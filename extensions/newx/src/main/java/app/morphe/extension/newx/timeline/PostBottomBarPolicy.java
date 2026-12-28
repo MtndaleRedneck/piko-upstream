@@ -8,6 +8,8 @@ import app.morphe.extension.crimera.settings.SettingsRegistry;
 public final class PostBottomBarPolicy {
     private static final String GLASS_SETTING = "newx.experimental.hide_glass_bar_on_post";
     private static final String ACTIVE_DESTINATION = "com.x.main.api.landing.f1";
+    // The destination's route field, renamed by X per build and set by the patch.
+    private static volatile String destinationFieldName = "a";
     private static volatile Field destinationAccess;
     private static volatile Class<?> activeDestination;
     private static volatile Class<?> postDestination;
@@ -41,13 +43,17 @@ public final class PostBottomBarPolicy {
         return stockHidden || (post && (reverse || (glass && glassOption)));
     }
 
+    public static void registerDestinationField(String name) {
+        destinationFieldName = name;
+    }
+
     private static boolean isPost(Object active) {
         if (active == null || active.getClass() != activeDestination) return false;
         Object route;
         try {
             Field access = destinationAccess;
             if (access == null) {
-                access = active.getClass().getDeclaredField("a");
+                access = active.getClass().getDeclaredField(destinationFieldName);
                 access.setAccessible(true);
                 destinationAccess = access;
             }

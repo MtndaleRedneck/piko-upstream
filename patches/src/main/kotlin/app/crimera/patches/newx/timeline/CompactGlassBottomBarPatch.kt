@@ -1,5 +1,6 @@
 package app.crimera.patches.newx.timeline
 
+import app.morphe.patcher.patch.classDefForEach
 import app.crimera.bytecode.RegisterLimit
 import app.crimera.bytecode.Target
 import app.crimera.bytecode.insertHook
@@ -276,9 +277,26 @@ private fun registerGlassDrawScopes(drawScope: String, classDefBy: (String) -> C
         },
     ).scopedMatchAll()).originalMethod.definingClass
 
-    requireHostMembers(canvasType, "m(0):V", "j(0):V", "b(2):V", "h(2):V")
-    requireHostMembers(layer, "p(1):V", "q(1):V")
-    requireHostMembers(drawScope, "a(0):V")
+    // The in-app draw code saves, moves and restores X's canvas. Each call is named by the
+    // Android canvas method its implementation forwards to.
+    val canvasClass = requireExactlyOne("Compose Android canvas implementation", Fingerprint(
+        definingClass = "Landroidx/compose/ui/graphics/", returnType = "V", parameters = emptyList(),
+        custom = { m, classDef ->
+            classDef.interfaces.singleOrNull() == canvasType && m.implementation?.instructions?.any {
+                it.getReference<MethodReference>()?.toString() == "Landroid/graphics/Canvas;->restore()V"
+            } == true
+        },
+    ).scopedMatchAll().map { it.classDef }.distinct())
+    fun canvasCall(android: String) = requireExactlyOne("Compose canvas $android", canvasClass.methods.filter { method ->
+        val parameters = android.substringAfter('(').substringBefore(')')
+        method.parameterTypes.joinToString("") == parameters && method.implementation?.instructions?.any {
+            it.getReference<MethodReference>()?.toString() == "Landroid/graphics/Canvas;->$android"
+        } == true
+    }).name
+    val drawContent = resolveDrawContent()
+    val canvasCalls = listOf(canvasCall("save()I"), canvasCall("restore()V"), canvasCall("translate(FF)V"),
+        canvasCall("scale(FF)V"), drawContent, resolveSnapshotState().valueField).joinToString("|")
+    requireHostMembers(layer, "p(F):V", "q(F):V")
 
     SettingsRegistrationState.inject {
         val first = scratchRegister(RegisterLimit.FOUR_BIT)
@@ -289,6 +307,8 @@ private fun registerGlassDrawScopes(drawScope: String, classDefBy: (String) -> C
         constString(first, size); constString(second, context.name); constString(third, canvas)
         invokeStatic(methodReference("$BRIDGE->registerNames(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"),
             first, second, third)
+        constString(first, canvasCalls)
+        invokeStatic(methodReference("$BRIDGE->registerCanvas(Ljava/lang/String;)V"), first)
     }
 }
 

@@ -1,5 +1,7 @@
 package app.crimera.patches.newx.timeline
 
+import com.android.tools.smali.dexlib2.AccessFlags
+import app.morphe.patcher.patch.classDefByOrNull
 import app.crimera.bytecode.RegisterLimit
 import app.crimera.bytecode.Target
 import app.crimera.bytecode.insertHook
@@ -159,10 +161,6 @@ val reverseBarAutoHidePatch = patch(
                 }
             }
         }.distinct())
-        mutableClassDefBy(HOME_TOP).methods.single { it.name == "chromeNames" }.returnEarly(
-            "${chromeClass.removeSurrounding("L", ";").replace('/', '.')}|$localField|$bottomField",
-        )
-
         // Home creates one Material behavior used by its regular scaffold and glass header.
         // Subscribe to the same native bottom visibility inside that Home composition.
         val behaviors = homeClasses.mapNotNull { owner ->
@@ -173,6 +171,34 @@ val reverseBarAutoHidePatch = patch(
             owner.type to observer.type
         }
         val (behaviorType, observerType) = requireExactlyOne("NewX Home Material behavior", behaviors)
+        // The Material behavior's state, found by what each member does.
+        val behaviorClass = classDefBy(behaviorType)
+        val observerField = requireExactlyOne("NewX Home Material observer field",
+            behaviorClass.fields.filter { it.type == observerType }).name
+        val (stateGetter, stateClass) = requireExactlyOne("NewX Home Material top state", behaviorClass.methods.mapNotNull { method ->
+            val type = classDefByOrNull(method.returnType)?.takeIf { it.type.startsWith("Landroidx/compose/material3/") }
+            type?.takeIf { state ->
+                method.parameterTypes.isEmpty() && state.methods.any {
+                    it.name == "<init>" && it.parameterTypes.map(CharSequence::toString) == listOf("F", "F", "F")
+                }
+            }?.let { method.name to it }
+        }.distinct())
+        val limitField = requireExactlyOne("NewX top bar height limit",
+            stateClass.fields.filter { it.type == "F" && !AccessFlags.FINAL.isSet(it.accessFlags) }).name
+        val fraction = requireExactlyOne("NewX top bar collapsed fraction", stateClass.methods.filter { method ->
+            method.returnType == "F" && method.parameterTypes.isEmpty() &&
+                method.body().any { it.getReference<FieldReference>()?.name == limitField }
+        }).name
+        // The height offset is the setter that clamps to the limit.
+        val offset = requireExactlyOne("NewX top bar height offset", stateClass.methods.filter { method ->
+            method.returnType == "V" && method.parameterTypes.map(CharSequence::toString) == listOf("F") &&
+                method.body().any { it.getReference<MethodReference>()?.name == "coerceIn" }
+        }).name
+        mutableClassDefBy(HOME_TOP).methods.single { it.name == "chromeNames" }.returnEarly(
+            listOf(chromeClass.removeSurrounding("L", ";").replace('/', '.'), localField, bottomField,
+                observerField, stateGetter, limitField, fraction, offset, resolveSideEffect()).joinToString("|"),
+        )
+
         fun Instruction.isBehaviorCast() = opcode == Opcode.CHECK_CAST && getReference<TypeReference>()?.type == behaviorType
         // R8 moves this composable into unrelated packages, so match it across every class.
         val homeOwners = mutableListOf<Pair<ClassDef, Method>>()

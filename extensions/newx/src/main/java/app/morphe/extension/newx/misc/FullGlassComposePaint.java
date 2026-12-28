@@ -22,6 +22,10 @@ public final class FullGlassComposePaint {
         return "b";
     }
 
+    private static String drawContentName() {
+        return "a";
+    }
+
     static float width(float slot, float height, float density) {
         if (!Float.isFinite(slot) || !Float.isFinite(height) || !Float.isFinite(density)
                 || slot <= 0 || height <= 0 || density <= 0) return 0f;
@@ -81,7 +85,7 @@ public final class FullGlassComposePaint {
                     // The standard-size vector remains available if the widening paint can't run.
                 }
                 try {
-                    target.getClass().getMethod("a").invoke(target);
+                    target.getClass().getMethod(drawContentName()).invoke(target);
                 } catch (InvocationTargetException error) {
                     // A native drawing failure is still a native drawing failure.
                     Throwable cause = error.getCause();

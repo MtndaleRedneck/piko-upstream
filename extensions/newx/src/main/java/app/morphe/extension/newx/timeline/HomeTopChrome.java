@@ -1,5 +1,6 @@
 package app.morphe.extension.newx.timeline;
 
+import app.morphe.extension.newx.utils.HostUnit;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -19,7 +20,10 @@ public final class HomeTopChrome {
 
     private HomeTopChrome() {}
 
-    /** "chrome owner class|composition local field|bottom controller field", set by the patch. */
+    /**
+     * "chrome owner class|composition local|bottom controller|observer field|state getter|
+     * height limit|collapsed fraction|height offset|SideEffect class|SideEffect", set by the patch.
+     */
     private static String chromeNames() {
         return "";
     }
@@ -157,18 +161,9 @@ public final class HomeTopChrome {
             Class<?> composerType = Class.forName("androidx.compose.runtime.Composer", false, loader);
             String[] names = chromeNames().split("\\|");
             Class<?> chrome = Class.forName(names[0], false, loader);
-            Class<?> effects = Class.forName("androidx.compose.runtime.l0", false, loader);
-            // Host X renames Kotlin's Unit singleton. Referring to Unit.INSTANCE from an
-            // extension links against a nonexistent field when a SideEffect commits on X.
-            Class<?> unit = Class.forName("kotlin.Unit", false, loader);
-            Field unitField;
-            try {
-                unitField = field(unit, "a");
-            } catch (NoSuchFieldException ignored) {
-                unitField = field(unit, "INSTANCE");
-            }
-            callbackUnit = unit.cast(unitField.get(null));
-            observer = field(behavior, "b");
+            Class<?> effects = Class.forName(names[8], false, loader);
+            callbackUnit = HostUnit.of(loader);
+            observer = field(behavior, names[3]);
             chromeLocal = field(chrome, names[1]);
             Object local = chromeLocal.get(null);
             Method consumer = null;
@@ -180,13 +175,13 @@ public final class HomeTopChrome {
             }
             if (consumer == null) throw new NoSuchMethodException("Composer.m");
             consume = consumer;
-            topState = behavior.getMethod("d");
+            topState = behavior.getMethod(names[4]);
             bottomName = names[2];
             Class<?> state = topState.getReturnType();
-            heightLimit = field(state, "a");
-            collapsedFraction = state.getMethod("a");
-            setHeightOffset = state.getMethod("c", float.class);
-            sideEffect = effects.getMethod("m", composerType, Function0.class);
+            heightLimit = field(state, names[5]);
+            collapsedFraction = state.getMethod(names[6]);
+            setHeightOffset = state.getMethod(names[7], float.class);
+            sideEffect = effects.getMethod(names[9], composerType, Function0.class);
         }
 
         Object controller(Object provider) throws ReflectiveOperationException {

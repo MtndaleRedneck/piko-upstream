@@ -472,9 +472,9 @@ val followingTimelineScrollIndicatorPatch = patch(
             .methods.single { it.name == "hostNames" }.returnEarly(
                 resolveRememberContract().let { remember ->
                     val attached = resolveAttachedCheck()
-                    requireHostMembers("Landroidx/compose/ui/layout/h0;", "$attached(0):Z")
-                    requireHostMembers("Landroidx/compose/ui/layout/n;", "g(2)")
-                    requireHostMembers(measuredRow, "getIndex(0):I", "getKey(0)", "a(0):I", "m(0):I", "p:I")
+                    requireHostMembers("Landroidx/compose/ui/layout/h0;", "$attached():Z")
+                    requireHostMembers("Landroidx/compose/ui/layout/n;", "g(Landroidx/compose/ui/layout/h0;Z)")
+                    requireHostMembers(measuredRow, "getIndex():I", "getKey()", "a():I", "m():I", "p:I")
                     val layoutInfo = requireExactlyOne("NewX lazy layout result", classDefBy(stateType).methods.filter {
                         it.name == "h" && it.parameterTypes.isEmpty()
                     }).returnType

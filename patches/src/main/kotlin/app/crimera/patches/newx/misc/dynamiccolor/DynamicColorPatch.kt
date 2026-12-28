@@ -1,5 +1,6 @@
 package app.crimera.patches.newx.misc.dynamiccolor
 
+import app.crimera.patches.newx.timeline.resolveSnapshotState
 import com.android.tools.smali.dexlib2.util.MethodUtil
 import app.morphe.patcher.util.returnEarly
 import app.morphe.patcher.patch.classDefBy
@@ -596,12 +597,7 @@ private fun installAppearanceScreenRows(chooser: String) {
         "invoke-static/range {v${start + 22} .. v${start + 22}}, ${owner.type}->$name($composer)V")
 
     // The rows redraw through a Compose state, whose factory X renames between builds.
-    val stateType = requireExactlyOne("Compose animation value field",
-        classDefBy("Landroidx/compose/animation/core/p;").fields.filter { it.name == "b" }).type
-    val factory = requireExactlyOne("Compose snapshot state factory", Fingerprint(
-        definingClass = "Landroidx/compose/runtime/", returnType = stateType, parameters = listOf("Ljava/lang/Object;"),
-        custom = { candidate, _ -> AccessFlags.STATIC.isSet(candidate.accessFlags) },
-    ).scopedMatchAll()).originalMethod
+    val factory = resolveSnapshotState().factory
     val names = requireExactlyOne("Theme chooser name carrier",
         mutableClassDefBy(chooser).methods.filter { it.name == "hostNames" })
     names.returnEarly(factory.definingClass.removeSurrounding("L", ";").replace('/', '.') + "|" + factory.name)

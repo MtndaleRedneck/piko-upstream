@@ -1,5 +1,6 @@
 package app.morphe.extension.newx.timeline;
 
+import app.morphe.extension.newx.utils.HostUnit;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -21,6 +22,14 @@ public final class GlassPostChrome {
     private GlassPostChrome() {}
 
     /** The Compose snapshot-state factory, which X renames between builds. */
+    private static volatile String animationStateName, valueFieldName, sideEffectName;
+
+    public static void registerNames(String animationState, String valueField, String sideEffect) {
+        animationStateName = animationState;
+        valueFieldName = valueField;
+        sideEffectName = sideEffect;
+    }
+
     public static void registerStateFactory(Class<?> owner, String name) {
         stateFactory = owner;
         stateFactoryName = name;
@@ -151,22 +160,18 @@ public final class GlassPostChrome {
         final Field progressValue;
         Access(ClassLoader loader) throws ReflectiveOperationException {
             Class<?> composer = Class.forName("androidx.compose.runtime.Composer", false, loader);
-            Class<?> effects = Class.forName("androidx.compose.runtime.l0", false, loader);
+            String[] effect = sideEffectName.split("\\|");
+            Class<?> effects = Class.forName(effect[0], false, loader);
             newState = stateFactory.getMethod(stateFactoryName, Object.class);
             Class<?> state = newState.getReturnType();
             read = state.getMethod("getValue");
             write = state.getMethod("setValue", Object.class);
-            sideEffect = effects.getMethod("m", composer, Function0.class);
-            Class<?> progress = Class.forName("androidx.compose.animation.core.p", false, loader);
-            progressValue = progress.getDeclaredField("b");
+            sideEffect = effects.getMethod(effect[1], composer, Function0.class);
+            Class<?> progress = Class.forName(animationStateName, false, loader);
+            progressValue = progress.getDeclaredField(valueFieldName);
             if (progressValue.getType() != state) throw new NoSuchFieldException("Glass animation progress");
             progressValue.setAccessible(true);
-            Class<?> unitType = Class.forName("kotlin.Unit", false, loader);
-            Field singleton;
-            try { singleton = unitType.getDeclaredField("a"); }
-            catch (NoSuchFieldException ignored) { singleton = unitType.getDeclaredField("INSTANCE"); }
-            singleton.setAccessible(true);
-            unit = unitType.cast(singleton.get(null));
+            unit = HostUnit.of(loader);
         }
     }
 }

@@ -252,28 +252,16 @@ val classicComposeBarPatch = patch(
 /** Hands the in-app bridges the names they reflect on, which X changes between builds. */
 private fun registerBridgeNames(batch: DetachedNewXMethodBatch, data: String, fabContent: String) {
     val remember = resolveRememberContract()
-    val state = requireExactlyOne("Compose animation value field",
-        classDefBy("Landroidx/compose/animation/core/p;").fields.filter { it.name == "b" }).type
-    val factory = requireExactlyOne("Compose snapshot state factory", Fingerprint(
-        definingClass = "Landroidx/compose/runtime/", returnType = state, parameters = listOf(OBJ),
-        custom = { method, _ -> AccessFlags.STATIC.isSet(method.accessFlags) },
-    ).scopedMatchAll()).originalMethod
+    val factory = resolveSnapshotState().factory
     fun String.dotted() = removeSurrounding("L", ";").replace('/', '.')
     val indicator = requireExactlyOne("NewX native glass indicator draw", glassIndicatorDraw().scopedMatchAll())
     val size = drawScopeSizeGetter(
         indicator.originalMethod.implementation!!.instructions.mapNotNull { it.getReference<MethodReference>() },
         classDefBy("Landroidx/compose/ui/graphics/drawscope/d;"),
     )
-    // The wide Compose button draws the item's own content with drawContent() by name, during a
-    // draw pass. Prove the name here, so a rename fails the patch instead of the app.
-    val contentScopes = mutableListOf<ClassDef>()
-    classDefForEach { classDef ->
-        if (classDef.type.startsWith("Landroidx/compose/ui/node/") &&
-            classDef.interfaces.contains("Landroidx/compose/ui/graphics/drawscope/d;") &&
-            classDef.methods.any { it.name == "a" && it.returnType == "V" && it.parameterTypes.isEmpty() }
-        ) contentScopes += classDef
-    }
-    requireExactlyOne("Compose content draw scope", contentScopes)
+    // The wide Compose button draws the item's own content with drawContent(), during a draw
+    // pass. Resolve it here, so a rename reaches the in-app code instead of crashing it.
+    val drawContent = resolveDrawContent()
 
     val names = listOf(remember.remembered, remember.forgotten, remember.abandoned,
         factory.definingClass.dotted(), factory.name, data.dotted(), fabContent.dotted(),
@@ -281,6 +269,7 @@ private fun registerBridgeNames(batch: DetachedNewXMethodBatch, data: String, fa
     for ((type, method, value) in listOf(
         Triple(BRIDGE, "hostNames", names),
         Triple("Lapp/morphe/extension/newx/misc/FullGlassComposePaint;", "sizeName", size),
+        Triple("Lapp/morphe/extension/newx/misc/FullGlassComposePaint;", "drawContentName", drawContent),
     )) {
         val target = requireExactlyOne("In-app name carrier $method",
             mutableClassDefBy(type).methods.filter { it.name == method })

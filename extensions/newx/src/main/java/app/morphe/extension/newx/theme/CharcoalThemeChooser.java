@@ -1,5 +1,6 @@
 package app.morphe.extension.newx.theme;
 
+import app.morphe.extension.newx.utils.HostUnit;
 import android.app.Activity;
 import android.content.Context;
 import android.content.ContextWrapper;
@@ -312,11 +313,7 @@ public final class CharcoalThemeChooser {
 
     private static Object nativeUnit(Object composer) {
         try {
-            Class<?> unit = Class.forName("kotlin.Unit", false, composer.getClass().getClassLoader());
-            Field singleton;
-            try { singleton = unit.getField("a"); }
-            catch (NoSuchFieldException ignored) { singleton = unit.getField("INSTANCE"); }
-            return singleton.get(null);
+            return HostUnit.of(composer.getClass().getClassLoader());
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             return null;
         }

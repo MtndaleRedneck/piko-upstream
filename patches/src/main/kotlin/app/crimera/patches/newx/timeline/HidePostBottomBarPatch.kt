@@ -1,5 +1,6 @@
 package app.crimera.patches.newx.timeline
 
+import app.crimera.patches.newx.models.fieldForToStringLabel
 import app.crimera.bytecode.RegisterLimit
 import app.crimera.bytecode.Target
 import app.crimera.bytecode.insertHook
@@ -144,18 +145,14 @@ internal val postBottomBarPolicyPatch = patch(default = false) {
                 } == true
         })
         val GLASS_VISIBILITY = requireNotNull(glassCode[castAt].getReference<TypeReference>()).type
-        val progressState = requireExactlyOne("Compose animation value field",
-            classDefBy("Landroidx/compose/animation/core/p;").fields.filter { it.name == "b" }).type
-        val stateFactory = requireExactlyOne("Compose snapshot state factory", Fingerprint(
-            definingClass = "Landroidx/compose/runtime/", returnType = progressState,
-            parameters = listOf("Ljava/lang/Object;"),
-            custom = { method, _ -> AccessFlags.STATIC.isSet(method.accessFlags) },
-        ).scopedMatchAll()).originalMethod
+        val snapshot = resolveSnapshotState()
+        val animationState = snapshot.animationState
+        val stateFactory = snapshot.factory
         val behavior = (glassCode[castAt] as OneRegisterInstruction).registerA
         val progressAt = requireExactlyOne("NewX glass's native animation progress", glassCode.indices.filter { i ->
             val ref = glassCode[i].getReference<FieldReference>()
-            glassCode[i].opcode == Opcode.IGET_OBJECT && ref?.definingClass == "Landroidx/compose/animation/core/f;" &&
-                ref.name == "d" && ref.type == "Landroidx/compose/animation/core/p;"
+            glassCode[i].opcode == Opcode.IGET_OBJECT && ref?.type == animationState &&
+                ref.definingClass.startsWith("Landroidx/compose/animation/core/")
         })
         val progress = (glassCode[progressAt] as TwoRegisterInstruction).registerA
         val endpoint = requireExactlyOne("NewX glass structural hidden state", (progressAt + 1 until glassCode.size).filter { i ->
@@ -215,6 +212,10 @@ internal val postBottomBarPolicyPatch = patch(default = false) {
             returnValue(hidden)
         }
 
+        val sideEffect = resolveSideEffect()
+        val destinationField = requireExactlyOne("NewX active destination description", classDefBy(ACTIVE_DESTINATION)
+            .methods.filter { it.name == "toString" && it.parameterTypes.isEmpty() })
+            .fieldForToStringLabel("SideColumnScreen(destination=").name
         SettingsRegistrationState.inject {
             val first = scratchRegister(RegisterLimit.FOUR_BIT)
             val second = scratchRegister(RegisterLimit.FOUR_BIT)
@@ -224,6 +225,14 @@ internal val postBottomBarPolicyPatch = patch(default = false) {
             constClass(first, stateFactory.definingClass); constString(second, stateFactory.name)
             invokeStatic(methodReference("$GLASS_POST->registerStateFactory(Ljava/lang/Class;Ljava/lang/String;)V"),
                 first, second)
+            constString(first, animationState.removeSurrounding("L", ";").replace('/', '.'))
+            constString(second, snapshot.valueField)
+            val third = scratchRegister(RegisterLimit.FOUR_BIT)
+            constString(third, sideEffect)
+            invokeStatic(methodReference("$GLASS_POST->registerNames(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V"),
+                first, second, third)
+            constString(first, destinationField)
+            invokeStatic(methodReference("$POLICY->registerDestinationField(Ljava/lang/String;)V"), first)
         }
     }
 }

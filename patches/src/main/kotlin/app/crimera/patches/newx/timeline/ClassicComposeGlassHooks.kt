@@ -327,7 +327,8 @@ private fun installGlassIndicatorPaint(batch: DetachedNewXMethodBatch) {
     val selection = requireExactlyOne("NewX glass indicator selection", glassTypes.filter { it != geometry })
     requireHostMembers(geometry, "b:F", "c:F", "d:I", "e:[F", "f:[F")
     requireHostMembers(selection, "b")
-    requireHostMembers(classDefBy(selection).fields.single { it.name == "b" }.type, "e(0)")
+    requireHostMembers(requireExactlyOne("NewX glass indicator animation",
+        classDefBy(selection).fields.filter { it.name == "b" }).type, "e()")
     val pivot = requireExactlyOne("native indicator corner radius", body.indices.filter { i ->
         val call = body[i]
         call.getReference<MethodReference>()?.toString() == "Ljava/lang/Math;->min(FF)F" &&

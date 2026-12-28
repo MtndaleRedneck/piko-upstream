@@ -1,5 +1,7 @@
 package app.crimera.patches.newx.timeline
 
+import com.android.tools.smali.dexlib2.iface.reference.StringReference
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import app.crimera.patches.common.requireExactlyOne
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.classDefByOrNull
@@ -133,7 +135,7 @@ internal fun resolveRememberContract(): RememberContract {
         }
     }
     // Group start and end can't be told apart from their siblings by shape, so only prove them.
-    requireHostMembers(requireExactlyOne("Compose composer implementation", composers.toList()), "n0(1):V", "u(1):V")
+    requireHostMembers(requireExactlyOne("Compose composer implementation", composers.toList()), "n0(I):V", "u(Z):V")
     return RememberContract(
         observer.type.removeSurrounding("L", ";").replace('/', '.'),
         remembered, forgotten, abandoned,
@@ -143,3 +145,70 @@ internal fun resolveRememberContract(): RememberContract {
 }
 
 private fun Method.calls() = instructionList().mapNotNull { it.getReference<MethodReference>() }
+
+private const val ANIMATION = "Landroidx/compose/animation/core/"
+
+internal data class SnapshotState(
+    /** Compose's AnimationState class. */
+    val animationState: String,
+    /** Its field holding the observable value. */
+    val valueField: String,
+    /** The MutableState class, and the static factory that builds one. */
+    val stateType: String,
+    val factory: MethodReference,
+)
+
+/** AnimationState keeps its readable toString, which leads to the snapshot state it is built on. */
+internal fun resolveSnapshotState(): SnapshotState {
+    val states = mutableListOf<Pair<String, FieldReference>>()
+    classDefForEach { owner ->
+        if (!owner.type.startsWith(ANIMATION)) return@classDefForEach
+        val toString = owner.methods.singleOrNull { it.name == "toString" && it.parameterTypes.isEmpty() }
+            ?: return@classDefForEach
+        val code = toString.instructionList()
+        if (code.none { it.getReference<StringReference>()?.string == "AnimationState(value=" }) return@classDefForEach
+        // "value" is the first thing printed, so the first runtime object read is its state.
+        code.firstOrNull { it.opcode == Opcode.IGET_OBJECT && it.getReference<FieldReference>()?.type?.startsWith(RUNTIME) == true }
+            ?.getReference<FieldReference>()?.let { states += owner.type to it }
+    }
+    val (animationState, value) = requireExactlyOne("Compose AnimationState value", states)
+    val factories = mutableListOf<MethodReference>()
+    classDefForEach { owner ->
+        if (!owner.type.startsWith(RUNTIME)) return@classDefForEach
+        owner.methods.filter { method ->
+            AccessFlags.STATIC.isSet(method.accessFlags) && method.returnType == value.type &&
+                method.parameterTypes.map(CharSequence::toString) == listOf("Ljava/lang/Object;")
+        }.forEach { factories += it }
+    }
+    return SnapshotState(animationState, value.name, value.type, requireExactlyOne("Compose snapshot state factory", factories))
+}
+
+/** SideEffect(effect, composer), as "class|method". Its delegating overload is skipped. */
+internal fun resolveSideEffect(): String {
+    val signature = listOf("Landroidx/compose/runtime/Composer;", "Lkotlin/jvm/functions/Function0;")
+    val matches = mutableListOf<Method>()
+    classDefForEach { owner ->
+        if (!owner.type.startsWith(RUNTIME)) return@classDefForEach
+        owner.methods.filter { method ->
+            AccessFlags.STATIC.isSet(method.accessFlags) && method.returnType == "V" &&
+                method.parameterTypes.map(CharSequence::toString) == signature &&
+                method.calls().none { it.returnType == "V" && it.parameterTypes.map(CharSequence::toString) == signature }
+        }.forEach { matches += it }
+    }
+    val effect = requireExactlyOne("Compose SideEffect", matches)
+    return effect.definingClass.removeSurrounding("L", ";").replace('/', '.') + "|" + effect.name
+}
+
+/** ContentDrawScope.drawContent(): the only no-argument action on the node's content scope. */
+internal fun resolveDrawContent(): String {
+    val scope = "Landroidx/compose/ui/graphics/drawscope/d;"
+    val names = mutableListOf<String>()
+    classDefForEach { owner ->
+        if (!owner.type.startsWith("Landroidx/compose/ui/node/") || scope !in owner.interfaces) return@classDefForEach
+        owner.methods.filter {
+            it.returnType == "V" && it.parameterTypes.isEmpty() && !AccessFlags.CONSTRUCTOR.isSet(it.accessFlags) &&
+                AccessFlags.PUBLIC.isSet(it.accessFlags)
+        }.forEach { names += it.name }
+    }
+    return requireExactlyOne("Compose drawContent", names)
+}
