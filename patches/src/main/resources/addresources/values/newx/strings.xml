@@ -198,7 +198,7 @@
     <string name="piko_newx_accent_choice_summary">Combine your phone\'s accent colors with your selected background.</string>
     <string name="piko_newx_theme_summary">Default keeps the original NewX colors; Material You follows your wallpaper colors; Material You (High Contrast) uses white and black backgrounds; Dim restores the classic static look.</string>
     <string name="piko_newx_picker_background_title">Dark background</string>
-    <string name="piko_newx_picker_background_summary">Choose AMOLED Black, Classic Dim or Charcoal. Light background and Material You accents are set separately below.</string>
+    <string name="piko_newx_picker_background_summary">Choose AMOLED Black, Classic Dim or Charcoal. The theme picker has the full light and dark choices and separate accent settings.</string>
     <string name="piko_newx_theme_default">Default</string>
     <string name="piko_newx_theme_follow_device">Use device settings</string>
     <string name="piko_newx_theme_accents_summary">Combine your phone\'s accent colors with your selected background.</string>

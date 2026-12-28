@@ -1,5 +1,8 @@
 package app.crimera.patches.newx.misc.dynamiccolor
 
+import com.android.tools.smali.dexlib2.util.MethodUtil
+import app.morphe.patcher.util.returnEarly
+import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.classDefByOrNull
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.mutableClassDefBy
@@ -313,16 +316,16 @@ private fun PatchDefinition.configureThemePatch(scheduled: Boolean) {
                         ),
                     )
                     singleChoice(
-                        id = "newx.theme.native_light_picker", strings = settingStrings("piko_newx_light_background"),
-                        order = 120, defaultValue = "inherit", rebootApp = true, visible = true,
-                        options = listOf(choice("inherit", "piko_newx_theme_automatic"),
+                        id = "newx.theme.native_light_picker", strings = settingStrings("piko_newx_theme"),
+                        order = 120, defaultValue = "inherit", rebootApp = true, visible = false,
+                        options = listOf(choice("inherit", "piko_newx_theme_title"),
                             choice(THEME_DEFAULT, "piko_newx_dark_mode_light"),
                             choice(THEME_MATERIAL, "piko_newx_theme_material_light")),
                     )
                     singleChoice(
-                        id = "newx.theme.native_accent_picker", strings = settingStrings("piko_newx_accent_choice"),
-                        order = 130, defaultValue = "inherit", rebootApp = true, visible = true,
-                        options = listOf(choice("inherit", "piko_newx_theme_automatic"),
+                        id = "newx.theme.native_accent_picker", strings = settingStrings("piko_newx_theme"),
+                        order = 130, defaultValue = "inherit", rebootApp = true, visible = false,
+                        options = listOf(choice("inherit", "piko_newx_theme_title"),
                             choice("off", "piko_newx_theme_switch_off"), choice("on", "piko_newx_theme_switch_on")),
                     )
                 }
@@ -412,12 +415,11 @@ private fun PatchDefinition.configureThemePatch(scheduled: Boolean) {
 private fun installCharcoalThemeChooser() {
     val chooser = "$EXTENSION_PACKAGE/theme/CharcoalThemeChooser;"
     SettingsRegistrationState.inject { invokeStatic(methodReference("$chooser->register()V")) }
-    // 12.54 replaced X's Dark mode sheet with a System/Day/Night screen. There is no sheet to add
-    // rows to there, so the light background and accent choices stay in Piko's Appearance settings.
+    // 12.54 replaced X's Dark mode sheet with an Appearance screen, so the choices go there instead.
     val sheet = classDefByOrNull("Lcom/x/android/theme/impl/ui/a;")?.methods?.any {
         it.parameterTypes.firstOrNull()?.toString() == "Lcom/x/android/theme/api/d;"
     } == true
-    if (sheet) installNativeDarkModeRows(chooser)
+    if (sheet) installNativeDarkModeRows(chooser) else installAppearanceScreenRows(chooser)
     // Keep legacy metadata for backups, but never display those values in the old Appearance control.
     val renderer = "Lapp/morphe/extension/crimera/settings/SettingsRenderer;"
     val item = "Lapp/morphe/extension/crimera/settings/SettingsNode\$SingleChoice;"
@@ -501,6 +503,100 @@ private fun installCharcoalThemeChooser() {
     }
     commit.replaceInstruction(compareAt, "invoke-static {v${compare.registerC}, v${compare.registerD}, v$commitItem}, " +
         "$chooser->appearanceChoiceMatches(Ljava/lang/String;Ljava/lang/Object;$item)Z")
+}
+
+/** Adds the background and accent rows under the System/Day/Night row of X's Appearance screen. */
+private fun installAppearanceScreenRows(chooser: String) {
+    val state = "Lcom/x/settings/accessibility/display/j;"
+    val entries = "Lcom/x/settings/accessibility/appearance/f;->getEntries()Lkotlin/enums/EnumEntries;"
+    val composer = "Landroidx/compose/runtime/Composer;"
+    val screens = mutableListOf<Pair<com.android.tools.smali.dexlib2.iface.ClassDef, Method>>()
+    classDefForEach { classDef ->
+        classDef.methods.forEach { method ->
+            if (method.parameterTypes.firstOrNull()?.toString() == state &&
+                method.implementation?.instructions?.any { it.getReference<MethodReference>()?.toString() == entries } == true
+            ) screens += classDef to method
+        }
+    }
+    val screen = requireExactlyOne("X Appearance screen", screens)
+    val owner = mutableClassDefBy(screen.first)
+    val method = owner.methods.single { MethodUtil.methodSignaturesMatch(it, screen.second) }
+    val body = method.instructions
+    val read = body.indexOfFirst { it.getReference<MethodReference>()?.toString() == entries }
+    // The first list row built after the entries is the theme row itself.
+    val call = (read until body.size).firstOrNull { index ->
+        val ref = body[index].getReference<MethodReference>()
+        body[index].opcode == Opcode.INVOKE_STATIC_RANGE && ref?.definingClass?.startsWith("Lcom/x/xds/components/") == true &&
+            ref.parameterTypes.size == 27 && ref.parameterTypes[22].toString() == composer
+    } ?: throw PatchException("X Appearance theme row moved")
+    val row = body[call].getReference<MethodReference>()!!
+    val types = row.parameterTypes.map(CharSequence::toString)
+    if (types[0] != "Ljava/lang/String;" || types[4] != "Ljava/lang/String;" || types[21] != "Lkotlin/jvm/functions/Function0;") {
+        throw PatchException("X list row shape changed")
+    }
+    val start = (body[call] as Instruction3rc).startRegister
+    fun stockStatic(parameter: Int): String = (call - 1 downTo read).firstNotNullOfOrNull { index ->
+        val ins = body[index]
+        if (ins.opcode == Opcode.SGET_OBJECT && (ins as OneRegisterInstruction).registerA == start + parameter) {
+            ins.getReference<FieldReference>()?.toString()
+        } else null
+    } ?: throw PatchException("X list row style moved")
+
+    val name = "pikoAppearanceRows"
+    val helper = MutableMethod(ImmutableMethod(owner.type, name,
+        listOf(ImmutableMethodParameter(composer, emptySet(), null)), "V",
+        AccessFlags.PRIVATE.value or AccessFlags.STATIC.value or AccessFlags.SYNTHETIC.value,
+        emptySet(), emptySet(), MutableMethodImplementation(28)))
+    fun rowCode(which: Int) = """
+        const/4 v1, $which
+        move-object/from16 v2, p0
+        invoke-static {v1}, $chooser->rowTitle(I)Ljava/lang/String;
+        move-result-object v0
+        invoke-static {v1, v2}, $chooser->rowValue(ILjava/lang/Object;)Ljava/lang/String;
+        move-result-object v4
+        invoke-static {v1, v2}, $chooser->rowClick(ILjava/lang/Object;)Lkotlin/jvm/functions/Function0;
+        move-result-object v21
+        const/4 v1, 0x0
+        const/4 v2, 0x0
+        const/4 v3, 0x0
+        const/4 v5, 0x0
+        const/4 v6, 0x0
+        const/4 v7, 0x0
+        const/4 v8, 0x0
+        const/4 v9, 0x0
+        const/4 v10, 0x0
+        sget-object v11, ${stockStatic(11)}
+        const/4 v12, 0x0
+        const/4 v13, 0x0
+        const/4 v14, 0x0
+        const/4 v15, 0x0
+        sget-object v16, ${stockStatic(16)}
+        const/16 v17, 0x0
+        const/16 v18, 0x0
+        const/16 v19, 0x0
+        const/16 v20, 0x0
+        move-object/from16 v22, p0
+        const/16 v23, 0x0
+        const v24, 0x180030
+        const/16 v25, 0x0
+        const v26, 0x1ef7ee
+        invoke-static/range {v0 .. v26}, $row
+    """.trimIndent()
+    helper.addInstructions(0, listOf(rowCode(0), rowCode(1), rowCode(2), "return-void").joinToString("\n"))
+    owner.methods.add(helper)
+    method.addInstructions(call + 1,
+        "invoke-static/range {v${start + 22} .. v${start + 22}}, ${owner.type}->$name($composer)V")
+
+    // The rows redraw through a Compose state, whose factory X renames between builds.
+    val stateType = requireExactlyOne("Compose animation value field",
+        classDefBy("Landroidx/compose/animation/core/p;").fields.filter { it.name == "b" }).type
+    val factory = requireExactlyOne("Compose snapshot state factory", Fingerprint(
+        definingClass = "Landroidx/compose/runtime/", returnType = stateType, parameters = listOf("Ljava/lang/Object;"),
+        custom = { candidate, _ -> AccessFlags.STATIC.isSet(candidate.accessFlags) },
+    ).scopedMatchAll()).originalMethod
+    val names = requireExactlyOne("Theme chooser name carrier",
+        mutableClassDefBy(chooser).methods.filter { it.name == "hostNames" })
+    names.returnEarly(factory.definingClass.removeSurrounding("L", ";").replace('/', '.') + "|" + factory.name)
 }
 
 private fun installNativeDarkModeRows(chooser: String) {

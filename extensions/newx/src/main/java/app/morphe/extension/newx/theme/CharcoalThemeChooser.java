@@ -33,11 +33,92 @@ public final class CharcoalThemeChooser {
             "piko_newx_dark_theme_amoled", "piko_newx_dark_theme_dim",
             "piko_newx_dark_theme_charcoal", "piko_newx_theme_material_dark"
     };
-    private static volatile LocalContextAccess localAccess;
     private static volatile RevisionState revisionState;
     private static volatile WeakReference<Object> scheduleFlow = new WeakReference<>(null);
 
     private CharcoalThemeChooser() {}
+
+    /** Compose state factory class and method, replaced by the patch where X renamed them. */
+    private static String hostNames() {
+        return "androidx.compose.runtime.i|y";
+    }
+
+    private static final int ROW_DARK = 0;
+    private static final int ROW_LIGHT = 1;
+
+    public static String rowTitle(int which) {
+        return StringRef.str(which == ROW_DARK ? "piko_newx_picker_background_title"
+                : which == ROW_LIGHT ? "piko_newx_light_background_title" : "piko_newx_accent_choice_title");
+    }
+
+    private static int[] choiceRows(int which) {
+        if (which == ROW_LIGHT) return DynamicColorPalette.isSupported() ? new int[] {0, 1} : new int[] {0};
+        return DynamicColorPalette.isSupported() ? new int[] {2, 3, 4, 5} : new int[] {2, 3, 4};
+    }
+
+    private static int selectedIndex(int which) {
+        String base = baseStyle();
+        if (which != ROW_DARK && which != ROW_LIGHT) {
+            return DynamicColorPalette.isSupported() && pendingAccents(base) ? 1 : 0;
+        }
+        String style = which == ROW_DARK ? darkStyle(base) : lightStyle(base);
+        int[] rows = choiceRows(which);
+        for (int i = 0; i < rows.length; i++) {
+            if (NativeDarkModePolicy.choice(rows[i]).equals(style)) return i;
+        }
+        return 0;
+    }
+
+    private static String[] choiceLabels(int which) {
+        if (which != ROW_DARK && which != ROW_LIGHT) {
+            return new String[] {StringRef.str("piko_newx_theme_switch_off"), StringRef.str("piko_newx_theme_switch_on")};
+        }
+        int[] rows = choiceRows(which);
+        String[] labels = new String[rows.length];
+        for (int i = 0; i < rows.length; i++) labels[i] = title(rows[i]);
+        return labels;
+    }
+
+    /** Current choice, shown under the row title on X's Appearance screen. */
+    public static String rowValue(int which, Object composer) {
+        observeSelectionRevision(composer);
+        return choiceLabels(which)[selectedIndex(which)];
+    }
+
+    public static Function0<Object> rowClick(int which, Object composer) {
+        Object unit = nativeUnit(composer);
+        WeakReference<Activity> activityRef = new WeakReference<>(activityFrom(composer));
+        return () -> {
+            Activity activity = activityRef.get();
+            if (activity == null || activity.isDestroyed() || activity.isFinishing()) return unit;
+            if (which != ROW_DARK && which != ROW_LIGHT && !DynamicColorPalette.isSupported()) return unit;
+            int theme = contextIsDark(activity) ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+                    : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert;
+            new android.app.AlertDialog.Builder(activity, theme)
+                    .setTitle(rowTitle(which))
+                    .setSingleChoiceItems(choiceLabels(which), selectedIndex(which), (dialog, index) -> {
+                        dialog.dismiss();
+                        saveRowChoice(which, index, activity);
+                    })
+                    .show();
+            return unit;
+        };
+    }
+
+    private static void saveRowChoice(int which, int index, Activity activity) {
+        if (index == selectedIndex(which)) return;
+        String key = which == ROW_DARK ? OVERRIDE : which == ROW_LIGHT ? LIGHT : ACCENTS;
+        if (!(SettingsRegistry.settingOrNull(key) instanceof StringSetting setting)) return;
+        String value = which == ROW_DARK || which == ROW_LIGHT
+                ? NativeDarkModePolicy.choice(choiceRows(which)[index])
+                : index == 1 ? NativeDarkModePolicy.ON : NativeDarkModePolicy.OFF;
+        // Anchor the running palette before any settings write; saved colors apply on restart.
+        DynamicColorPalette.darkStyle();
+        if (which == ROW_DARK) retainLegacyOverlays();
+        setting.save(value);
+        changed();
+        maybeRestart(activity);
+    }
 
     public static void register() {
         SettingsRegistry.registerChoiceOption(THEME, NativeDarkModePolicy.DESIGN, "piko_newx_theme_charcoal_design", false);
@@ -280,7 +361,8 @@ public final class CharcoalThemeChooser {
         int counter;
 
         RevisionState(ClassLoader loader) throws ReflectiveOperationException {
-            Method create = Class.forName("androidx.compose.runtime.i", false, loader).getMethod("y", Object.class);
+            String[] host = hostNames().split("\\|");
+            Method create = Class.forName(host[0], false, loader).getMethod(host[1], Object.class);
             get = create.getReturnType().getMethod("getValue");
             set = create.getReturnType().getMethod("setValue", Object.class);
             state = create.invoke(null, 0);
@@ -292,32 +374,36 @@ public final class CharcoalThemeChooser {
         }
     }
 
+    /** The activity behind the composition's view. Local names differ between builds, so find it by value. */
     private static Activity activityFrom(Object composer) {
         try {
-            LocalContextAccess access = localAccess;
-            if (access == null) localAccess = access = new LocalContextAccess(composer.getClass());
-            Object context = access.consume.invoke(composer, access.key);
-            for (int depth = 0; depth < 12; depth++) {
-                if (context instanceof Activity) return (Activity) context;
-                if (!(context instanceof ContextWrapper)) return null;
-                context = ((ContextWrapper) context).getBaseContext();
+            Method read = null;
+            for (Method method : composer.getClass().getMethods()) {
+                if ("m".equals(method.getName()) && method.getParameterTypes().length == 1
+                        && method.getParameterTypes()[0].getName().startsWith("androidx.compose.runtime.")) {
+                    read = method;
+                }
+            }
+            if (read == null) return null;
+            Class<?> locals = Class.forName("androidx.compose.ui.platform.AndroidCompositionLocals_androidKt",
+                    false, composer.getClass().getClassLoader());
+            for (Field field : locals.getFields()) {
+                if (!read.getParameterTypes()[0].isAssignableFrom(field.getType())) continue;
+                Object value;
+                try { value = read.invoke(composer, field.get(null)); }
+                catch (java.lang.reflect.InvocationTargetException ignored) { continue; }
+                if (!(value instanceof android.view.View)) continue;
+                Object context = ((android.view.View) value).getContext();
+                for (int depth = 0; depth < 12; depth++) {
+                    if (context instanceof Activity) return (Activity) context;
+                    if (!(context instanceof ContextWrapper)) return null;
+                    context = ((ContextWrapper) context).getBaseContext();
+                }
             }
         } catch (ReflectiveOperationException | RuntimeException ignored) {
             // Native selection still works if no activity can show the optional restart dialog.
         }
         return null;
-    }
-
-    private static final class LocalContextAccess {
-        final Method consume;
-        final Object key;
-
-        LocalContextAccess(Class<?> composer) throws ReflectiveOperationException {
-            ClassLoader loader = composer.getClassLoader();
-            consume = composer.getMethod("m", Class.forName("androidx.compose.runtime.k2", false, loader));
-            key = Class.forName("androidx.compose.ui.platform.AndroidCompositionLocals_androidKt", false, loader)
-                    .getField("b").get(null);
-        }
     }
 
     private static void promptForRestart(Activity activity) {
