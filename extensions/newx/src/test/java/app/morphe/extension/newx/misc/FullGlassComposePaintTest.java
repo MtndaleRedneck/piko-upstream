@@ -4,16 +4,16 @@ import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 
 public final class FullGlassComposePaintTest {
-    @Test public void roomySlotsPaintAnOvalWithTwoDpClearancePerEdge() {
-        assertEquals(76f, FullGlassComposePaint.width(80f, 54f, 1f), 0);
-        assertEquals(152f, FullGlassComposePaint.width(160f, 108f, 2f), 0);
+    @Test public void roomySlotsStillPaintATrueCircle() {
+        assertEquals(54f, FullGlassComposePaint.width(80f, 54f, 1f), 0);
+        assertEquals(108f, FullGlassComposePaint.width(160f, 108f, 2f), 0);
     }
 
     @Test public void tightSlotsPaintACircleAtFullNativeHeight() {
         assertEquals(54f, FullGlassComposePaint.width(58f, 54f, 1f), 0);
         assertEquals(54f, FullGlassComposePaint.width(51f, 54f, 1f), 0);
         assertEquals(60f, FullGlassComposePaint.width(64f, 60f, 1f), 0);
-        assertEquals(56f, FullGlassComposePaint.width(60f, 54f, 1f), 0);
+        assertEquals(54f, FullGlassComposePaint.width(60f, 54f, 1f), 0);
     }
 
     @Test public void veryNarrowTransientSlotsKeepExistingPaint() {

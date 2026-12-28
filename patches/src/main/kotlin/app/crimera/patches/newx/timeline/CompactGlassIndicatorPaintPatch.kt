@@ -1,10 +1,7 @@
 package app.crimera.patches.newx.timeline
 
-import app.crimera.patches.common.requireExactlyOne
 import app.morphe.patcher.Fingerprint
-import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.util.getReference
-import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
@@ -34,22 +31,3 @@ internal fun glassIndicatorDraw() = Fingerprint(
                 ?.type?.startsWith(GLASS_PACKAGE) == true }
     },
 )
-
-private const val DRAW_SCOPE_CLASS = "Landroidx/compose/ui/graphics/drawscope/d;"
-
-/**
- * The draw scope's size getter among [calls]. The scope also has a center getter with the same
- * shape, which derives its value from the size, so require a plain read of the draw context.
- */
-internal fun drawScopeSizeGetter(calls: List<MethodReference>, scope: ClassDef): String {
-    val name = requireExactlyOne("Compose draw scope size getter", calls
-        .filter { it.definingClass == DRAW_SCOPE_CLASS && it.parameterTypes.isEmpty() && it.returnType == "J" }
-        .map { it.name }.distinct())
-    val getter = requireExactlyOne("Compose draw scope size declaration", scope.methods.filter {
-        it.name == name && it.returnType == "J" && it.parameterTypes.isEmpty()
-    })
-    if (getter.implementation?.instructions?.none { it.opcode == Opcode.INVOKE_STATIC } != true) {
-        throw PatchException("Compose draw scope size getter derives its value: $name")
-    }
-    return name
-}

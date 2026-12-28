@@ -32,10 +32,11 @@ public final class ClassicComposeIcon {
     public static Object selectBar(Object original, boolean glass) {
         boolean useQuill = SettingsRegistry.getBooleanOrDefault(SETTING, false);
         if (original == null) { PatchPathDiagnostics.quill(1, useQuill, 0); return null; }
+        boolean compactGlass = glass && CompactGlassPaint.paintsCompact();
         try {
             Context context = Utils.getContext();
             if (context == null) { PatchPathDiagnostics.quill(1, useQuill, 1); return select(original); }
-            String name = assetName(glass, glass && CompactGlassSize.enabled(), useQuill);
+            String name = assetName(glass, compactGlass, useQuill);
             AccentArtwork accent = accentArtwork(context, original, name);
             Object styled = accent == null ?
                     barIcon(context, original, context.getResources().getIdentifier(name, "drawable", context.getPackageName()), false)
@@ -54,7 +55,7 @@ public final class ClassicComposeIcon {
         Context context = Utils.getContext();
         if (context == null || original == null) return stock;
         boolean quill = SettingsRegistry.getBooleanOrDefault(SETTING, false);
-        AccentArtwork artwork = accentArtwork(context, original, assetName(true, CompactGlassSize.enabled(), quill));
+        AccentArtwork artwork = accentArtwork(context, original, assetName(true, false, quill));
         return artwork == null ? stock : artwork.primary();
     }
 

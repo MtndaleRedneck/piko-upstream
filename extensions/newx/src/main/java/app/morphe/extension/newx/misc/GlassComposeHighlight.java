@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
+import app.morphe.extension.newx.timeline.CompactGlassPaint;
 
 /** Paint-only geometry; never changes native layout, touch bounds, or animation state. */
 public final class GlassComposeHighlight {
@@ -39,20 +40,29 @@ public final class GlassComposeHighlight {
     public static float[] insets(Object selection, Object geometry, Object density, float width, float height) {
         Slot slot;
         synchronized (SLOTS) { slot = SLOTS.get(selection); }
-        if (slot == null || geometry == null || density == null) return null;
+        boolean compact = CompactGlassPaint.paintsCompact();
+        if ((!compact && slot == null) || geometry == null || density == null) return null;
+        float newHeight = compact ? CompactGlassPaint.innerHeight(height) : height;
+        float[] compactHeightOnly = compact ? new float[]{0f, (height-newHeight)/2f} : null;
+        if (slot == null) return compactHeightOnly;
         try {
             Access a = access;
             if (a == null) access = a = new Access(selection, geometry, density);
             float current = ((Number) a.indexValue.invoke(a.animation.get(selection))).floatValue();
             int count = a.count.getInt(geometry);
-            if (count != slot.count) return null;
+            if (count != slot.count) return compactHeightOnly;
             float unit = ((Number) a.toPx.invoke(density, 1f)).floatValue();
             float[] centers = (float[]) a.positions.get(geometry);
             float[] widths = (float[]) a.widths.get(geometry);
+            if (compact) {
+                return GlassComposeGeometry.compactInsets(current, slot.compose, count, width, height,
+                        centers, widths, a.padding.getFloat(geometry), a.extra.getFloat(geometry), unit, newHeight,
+                        CompactGlassPaint.PAINT_X, CompactGlassPaint.PAINT_Y, CompactGlassPaint.INNER_DP);
+            }
             return GlassComposeGeometry.inset(current, slot.compose, count, width, height, centers, widths,
                     a.padding.getFloat(geometry), a.extra.getFloat(geometry), unit);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
-            return null;
+            return compactHeightOnly;
         }
     }
 

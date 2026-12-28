@@ -37,6 +37,23 @@ public final class GlassComposeGeometryTest {
         }
     }
 
+    @Test public void compactEndpointsKeepNativeStadiumWidthAndCompactHeight() {
+        float sx = .82f, sy = 44f / 62f;
+        for (float density : new float[]{1f, 1.137f, 2.75f, 3f}) {
+            Row row = Row.settled(5, 300f, density);
+            float width = row.indicatorWidth(), height = row.height();
+            for (int endpoint : new int[]{0, 4}) {
+                float[] insets = GlassComposeGeometry.compactInsets(endpoint, 2, 5, width, height,
+                        row.left(), row.widths(), row.padding(), row.extra(), density,
+                        36f * density / sy, sx, sy, 36f);
+                assertEquals(0f, insets[0], 0f);
+                assertEquals(width * sx, (width - 2f * insets[0]) * sx, 0f);
+                assertEquals(36f * density, (height - 2f * insets[1]) * sy, .002f);
+                assertTrue((width - 2f * insets[0]) * sx > 36f * density);
+            }
+        }
+    }
+
     @Test public void roundOnlyEligibleSettledNeighborsAtEverySupportedPosition() {
         for (int count = 2; count <= 5; count++) {
             for (float dp : new float[]{258f, 263f, 273f, 312f, 390f}) {
@@ -81,6 +98,33 @@ public final class GlassComposeGeometryTest {
         Row r = Row.settled(3, 270f, 1f);
         assertNull(r.insets(0f, 1));
         assertNull(r.insets(2f, 1));
+    }
+
+    @Test public void compactKeepsTheOvalWhenItClearsAndUsesFullHeightCircleWhenItDoesNot() {
+        float sy = 44f/62f, sx = .82f, demand = 36f/sy;
+        for (int count : new int[]{3, 5}) for (float dp : new float[]{248f,258f,270f,316f,350f}) {
+            Row r=Row.settled(count, dp, 1.1f);
+            int compose=count/2;
+            for (int tab=0;tab<count;tab++) if (tab!=compose) {
+                float[] insets=GlassComposeGeometry.compactInsets(tab,compose,count,r.indicatorWidth(),r.height,
+                        r.left,r.widths,r.padding,r.extra,r.density,demand*r.density,sx,sy,36f);
+                float width=(r.indicatorWidth()-2f*insets[0])*sx;
+                assertEquals(36f*r.density,(r.height-2f*insets[1])*sy,.002f);
+                if (count==3 || tab==0 || tab==4) assertEquals(0f,insets[0],0f);
+                else if (insets[0]>0f) assertEquals(36f*r.density,width,.002f);
+            }
+        }
+        Row roomy = Row.settled(5,350f,1.1f), tight = Row.settled(5,248f,1.1f);
+        Row recorded = Row.settled(5,316f,1.1f);
+        for (int tab : new int[]{1,3}) {
+            assertTrue(GlassComposeGeometry.compactInsets(tab,2,5,recorded.indicatorWidth(),recorded.height,
+                    recorded.left,recorded.widths,recorded.padding,recorded.extra,recorded.density,
+                    demand*recorded.density,sx,sy,36f)[0] > 0f);
+        }
+        assertEquals(0f, GlassComposeGeometry.compactInsets(1f,2,5,roomy.indicatorWidth(),roomy.height,
+                roomy.left,roomy.widths,roomy.padding,roomy.extra,roomy.density,demand*roomy.density,sx,sy,36f)[0], 0f);
+        assertTrue(GlassComposeGeometry.compactInsets(1f,2,5,tight.indicatorWidth(),tight.height,
+                tight.left,tight.widths,tight.padding,tight.extra,tight.density,demand*tight.density,sx,sy,36f)[0] > 0f);
     }
 
     @Test public void invalidOrMismatchedNativeDataDoesNotChangeStock() {

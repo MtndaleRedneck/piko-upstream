@@ -4,11 +4,11 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
 import app.morphe.extension.crimera.settings.SettingsRegistry;
-import app.morphe.extension.newx.timeline.CompactGlassSize;
 import app.morphe.extension.newx.timeline.ClassicComposeIcon;
+import app.morphe.extension.newx.timeline.CompactGlassPaint;
 import kotlin.jvm.functions.Function1;
 
-/** Extends the Compose button's background paint using the existing item's exact native slot. */
+/** Paints the Compose button's circle using the existing item's exact native slot. */
 public final class FullGlassComposePaint {
     private static final float EDGE_DP = 2f;
     private static final long BLUE = 0xFF1D9BF000000000L;
@@ -26,23 +26,19 @@ public final class FullGlassComposePaint {
         return "a";
     }
 
+    /** Diameter of the circle behind the Compose art, or 0 when the slot is too narrow for one. */
     static float width(float slot, float height, float density) {
         if (!Float.isFinite(slot) || !Float.isFinite(height) || !Float.isFinite(density)
                 || slot <= 0 || height <= 0 || density <= 0) return 0f;
-        // Reserve two dp at each measured slot edge, then use a native-style stadium.
-        // When the width can't meaningfully exceed its native height, use a true circle.
-        float edge = EDGE_DP * density;
-        float room = slot - 2f * edge;
-        if (room >= height + edge) return room;
-        // The opening layout can temporarily compress a slot almost to zero. Don't draw a
-        // full-size overlay across neighboring buttons when each side would spill over 2dp.
-        return slot + 2f * edge >= height ? height : 0f;
+        // Always a true circle as tall as the slot, never stretched sideways. The opening layout can
+        // squeeze a slot almost to zero, so skip the paint when a side would spill over 2dp.
+        return slot + 2f * EDGE_DP * density >= height ? height : 0f;
     }
 
     public static Function1<?, ?> forItem(Object item, Object composeIcon) {
-        if (!ClassicComposeBar.isGlassAction(item) || !SettingsRegistry.isLoaded()
-                // As before: the compact bar keeps its own small Compose art, not this paint.
-                || CompactGlassSize.enabled()) return null;
+        if (!ClassicComposeBar.isGlassAction(item) || CompactGlassPaint.paintsCompact()
+                || !SettingsRegistry.isLoaded()
+                || SettingsRegistry.getBooleanOrDefault("newx.experimental.compact_navigation_bar", false)) return null;
         Layer known = layer;
         if (known != null && known.icon() == composeIcon) return known.draw();
         try {

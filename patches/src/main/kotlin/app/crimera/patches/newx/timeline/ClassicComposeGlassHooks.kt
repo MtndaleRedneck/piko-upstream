@@ -12,6 +12,7 @@ import app.crimera.bytecode.methodReference
 import app.crimera.patches.common.requireExactlyOne
 import app.crimera.patches.common.scopedMatchAll
 import app.crimera.patches.newx.misc.extension.newXExtensionPatch
+import app.crimera.patches.newx.misc.inlineactions.controlFlowSuccessors
 import app.crimera.patches.newx.misc.inlineactions.parameterRegister
 import app.crimera.patches.newx.utils.DetachedNewXMethodBatch
 import app.morphe.patcher.Fingerprint
@@ -29,6 +30,7 @@ import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.mutableClassDefBy
+import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction35c
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -317,6 +319,7 @@ private fun installFullGlassComposePaint(
 }
 
 private const val DRAW_SCOPE = "Landroidx/compose/ui/graphics/drawscope/d;"
+private const val COMPACT = "Lapp/morphe/extension/newx/timeline/CompactGlassPaint;"
 
 private fun rememberIndicatorSlots(row: app.morphe.patcher.util.proxy.mutableTypes.MutableMethod) {
     val types = row.parameterTypes.map(CharSequence::toString)
@@ -330,7 +333,7 @@ private fun rememberIndicatorSlots(row: app.morphe.patcher.util.proxy.mutableTyp
     """.trimIndent())
 }
 
-// Highlight geometry for the in-bar Compose action.
+// Compact and the optional in-bar Compose action share the stock painter. Install once.
 internal val glassIndicatorPaintPatch = patch {
     // Writes into the extension, so it cannot rely on another selected patch having merged it.
     dependsOn(newXExtensionPatch)
@@ -487,6 +490,46 @@ private fun installGlassIndicatorPaint(batch: DetachedNewXMethodBatch) {
         }) {
         throw PatchException("Native indicator bounds, state or scope moved")
     }
+    // Stock packs radiusX and radiusY from one value. Compact has different X/Y scales;
+    // compensate each independently, so the round fallback renders round after paint scaling.
+    val cornerBits = (pivot + 1 until minOf(pivot + 45, body.size)).filter { i ->
+        body[i].getReference<MethodReference>()?.toString() == "Ljava/lang/Float;->floatToRawIntBits(F)I" &&
+            body[i].registersUsed == listOf(9)
+    }
+    if (cornerBits.size != 2 || cornerBits[1] - cornerBits[0] != 3) {
+        throw PatchException("NewX native corner radius packing moved")
+    }
+    val (firstRadius, secondRadius) = cornerBits
+    fun matchesOne(index: Int, opcode: Opcode, register: Int): Boolean {
+        val instruction = body.getOrNull(index) as? OneRegisterInstruction ?: return false
+        return instruction.opcode == opcode && instruction.registerA == register
+    }
+    fun matchesTwo(index: Int, opcode: Opcode, dest: Int, source: Int): Boolean {
+        val instruction = body.getOrNull(index) as? TwoRegisterInstruction ?: return false
+        return instruction.opcode == opcode && instruction.registerA == dest && instruction.registerB == source
+    }
+    // Stock snapshots the adjusted float width in v18 and then reuses v0/v1 as a
+    // long pair. v1 at either radius call is LongHi, not the width. v8 has no read
+    // after the int-to-long here until the second radius overwrites it with its result.
+    val edges = draw.controlFlowSuccessors() ?: throw PatchException("Native corner flow is unverifiable")
+    fun hasSinglePredecessor(index: Int): Boolean =
+        edges.indices.filter { index in edges[it] } == listOf(index - 1)
+    if (!matchesTwo(firstRadius - 5, Opcode.MOVE_FROM16, 18, 1) ||
+        !matchesTwo(firstRadius - 4, Opcode.INT_TO_LONG, 0, 8) ||
+        listOf(Opcode.SHL_LONG, Opcode.AND_LONG_2ADDR, Opcode.OR_LONG_2ADDR) !=
+            body.subList(firstRadius - 3, firstRadius).map { it.opcode } ||
+        (firstRadius - 3 until firstRadius).any { 8 in body[it].registersUsed || 18 in body[it].registersUsed } ||
+        !matchesOne(firstRadius + 1, Opcode.MOVE_RESULT, 0) ||
+        !matchesTwo(firstRadius + 2, Opcode.INT_TO_LONG, 0, 0) ||
+        !matchesOne(secondRadius + 1, Opcode.MOVE_RESULT, 8) ||
+        (firstRadius - 4..secondRadius + 1).any { !hasSinglePredecessor(it) }
+    ) throw PatchException("Native corner width snapshot or scratch register changed")
+    val implementation = draw.implementation ?: throw PatchException("Native glass draw body missing")
+    for ((index, axis) in cornerBits.zip(listOf("X", "Y"))) {
+        implementation.replaceInstruction(index, BuilderInstruction35c(Opcode.INVOKE_STATIC, 3,
+            8, 2, 9, 0, 0, methodReference("$COMPACT->corner${axis}Bits(FFF)I")))
+    }
+    draw.addInstructions(firstRadius, "move/from16 v8, v18")
     // The donor already resolved RTL x, y, width and height. Preserve its center and let its
     // own min(width,height) corner radius, drawing, color, and animation consume the new bounds.
     draw.addInstructions(pivot, """
