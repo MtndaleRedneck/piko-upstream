@@ -124,7 +124,8 @@ private class Load(val index: Int, val register: Int, val size: Float, val sink:
 
 /**
  * Follows the loaded value forward through moves and float addition to what consumes it. Gives up
- * when the register is overwritten, the straight line ends, or the consumer is not a known size use.
+ * at any branch (the other path could use the value differently), when the register is overwritten,
+ * or when the consumer is not a known size use.
  */
 private fun sinkOf(body: List<Instruction>, load: Int, register: Int): Sink? {
     var current = register
@@ -133,7 +134,9 @@ private fun sinkOf(body: List<Instruction>, load: Int, register: Int): Sink? {
         val instruction = body[index++]
         val opcode = instruction.opcode
         val name = opcode.name
-        if (name.startsWith("goto") || name.startsWith("return") || name.endsWith("switch") || opcode == Opcode.THROW) {
+        if (name.startsWith("if-") || name.startsWith("goto") || name.startsWith("return") ||
+            name.endsWith("switch") || opcode == Opcode.THROW
+        ) {
             return null
         }
         val written = (instruction as? OneRegisterInstruction)?.registerA?.takeIf { opcode.setsRegister() }
@@ -159,8 +162,15 @@ private fun sinkOf(body: List<Instruction>, load: Int, register: Int): Sink? {
                     position += if (type == "J" || type == "D") 2 else 1
                 }
                 if (!passedAsFloat) return null
-                if (call.definingClass.startsWith("Landroidx/compose/ui/unit/")) return Sink.PIXELS
-                if (call.definingClass.startsWith("Landroidx/compose/foundation/layout/")) return Sink.SIZE
+                // Density's dp conversions take one float and give pixels back.
+                if (call.definingClass.startsWith("Landroidx/compose/ui/unit/")) {
+                    return Sink.PIXELS.takeIf {
+                        call.parameterTypes.size == 1 && (call.returnType == "I" || call.returnType == "F")
+                    }
+                }
+                if (call.definingClass.startsWith("Landroidx/compose/foundation/layout/")) {
+                    return Sink.SIZE.takeIf { call.returnType == "Landroidx/compose/ui/Modifier;" }
+                }
                 // A float helper (R8 merges the dp arithmetic into one): follow its result.
                 val result = body.getOrNull(index)
                 if (!static || call.returnType != "F" || result?.opcode != Opcode.MOVE_RESULT) return null
