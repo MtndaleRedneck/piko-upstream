@@ -4,6 +4,7 @@ import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import app.crimera.patches.common.requireExactlyOne
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.classDefByOrNull
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.util.getReference
@@ -91,6 +92,22 @@ internal fun resolveLayoutNames(): LayoutNames {
         }.map { candidate.type to it.name }
     })
     return LayoutNames(coordinates, owner, onPlaced, boundsOwner, bounds)
+}
+
+/**
+ * The lazy layout result's visible rows, viewport start and end, item count, reversed flag, orientation
+ * and end padding. Its members are lettered in declaration order, so they are told apart by that order.
+ */
+internal fun resolveLazyWindowFields(layoutInfo: String): List<String> {
+    val members = classDefBy(layoutInfo).instanceFields.sortedBy { it.name }
+    val rows = requireExactlyOne("NewX lazy visible rows", members.indices.filter {
+        members[it].type == "Ljava/util/List;"
+    })
+    val window = members.subList(rows, minOf(rows + 7, members.size))
+    if (window.size != 7 || window.map { it.type.takeIf { type -> type.length == 1 } ?: "L" } !=
+        listOf("L", "I", "I", "I", "Z", "L", "I")
+    ) throw PatchException("NewX lazy layout result members moved")
+    return window.map { it.name }
 }
 
 /** LayoutCoordinates.isAttached: the coordinator asks its tail node, unlike the other boolean. */

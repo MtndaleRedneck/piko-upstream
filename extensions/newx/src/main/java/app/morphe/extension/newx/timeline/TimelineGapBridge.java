@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import app.morphe.extension.crimera.settings.SettingsRegistry;
 import kotlin.jvm.functions.Function1;
@@ -49,7 +50,9 @@ public final class TimelineGapBridge {
                 PRESENTER_ITEM = at(19), PRESENTER_REPO = at(20), CURSOR_ID = at(21), CURSOR_ORDER = at(22),
                 CURSOR_MODULE = at(23), CURSOR_VALUE = at(24), CURSOR_KIND = at(25), KEY_ID = at(26),
                 KEY_ORDER = at(27), EVENT_ITEM = at(28), LEFT = at(29), TOP = at(30), RIGHT = at(31),
-                BOTTOM = at(32), LOCAL_READ = at(33), DRAW_CONTENT = at(34);
+                BOTTOM = at(32), LOCAL_READ = at(33), DRAW_CONTENT = at(34), COORDINATES = at(35), BOUNDS_OWNER = at(36),
+                BOUNDS = at(37), PLACED_OWNER = at(38), ON_PLACED = at(39), ROWS = at(40), START = at(41),
+                END = at(42), REVERSE = at(44), ORIENTATION = at(45);
         private static String at(int index) { return index < ALL.length ? ALL[index] : ""; }
     }
 
@@ -394,11 +397,13 @@ public final class TimelineGapBridge {
             event = load(l, Names.EVENT);
             eventModel = event.getField(Names.EVENT_ITEM);
             manager = load(l, Names.REPO).getField(Names.MANAGER);
-            activeLoad = manager.getType().getField(Names.ACTIVE); closing = manager.getType().getField(Names.CLOSING);
+            // With no in-flight set the repository field is the latest load's Job itself.
+            activeLoad = Names.ACTIVE.isEmpty() ? null : manager.getType().getField(Names.ACTIVE);
+            closing = Names.CLOSING.isEmpty() ? null : manager.getType().getField(Names.CLOSING);
             Class<?> modifier = load(l, "androidx.compose.ui.Modifier");
-            Class<?> layout = load(l, "androidx.compose.ui.layout.n"), coords = load(l, "androidx.compose.ui.layout.h0");
-            onPlaced = layout.getMethod("t", modifier, Function1.class);
-            attached = coords.getMethod(Names.ATTACHED); inWindow = layout.getMethod("g", coords, boolean.class);
+            Class<?> layout = load(l, Names.PLACED_OWNER), coords = load(l, Names.COORDINATES);
+            onPlaced = layout.getMethod(Names.ON_PLACED, modifier, Function1.class);
+            attached = coords.getMethod(Names.ATTACHED); inWindow = load(l, Names.BOUNDS_OWNER).getMethod(Names.BOUNDS, coords, boolean.class);
             Class<?> bounds = inWindow.getReturnType();
             left = bounds.getField(Names.LEFT); top = bounds.getField(Names.TOP);
             right = bounds.getField(Names.RIGHT); bottom = bounds.getField(Names.BOTTOM);
@@ -408,8 +413,8 @@ public final class TimelineGapBridge {
             position = state.getField("e"); positionKey = position.getType().getField("e");
             setPosition = position.getType().getMethod("a", int.class, int.class);
             Class<?> result = measure.getReturnType();
-            rows = result.getField("n"); start = result.getField("o"); end = result.getField("p");
-            reverse = result.getField("r"); orientation = result.getField("s");
+            rows = result.getField(Names.ROWS); start = result.getField(Names.START); end = result.getField(Names.END);
+            reverse = result.getField(Names.REVERSE); orientation = result.getField(Names.ORIENTATION);
         }
         // The measured row, list provider and draw scope classes come from the live objects.
         void drawContent(Object scope) throws ReflectiveOperationException {
@@ -442,12 +447,41 @@ public final class TimelineGapBridge {
             return presenter;
         }
         static Class<?> load(ClassLoader l, String name) throws ReflectiveOperationException { return Class.forName(name, false, l); }
-        Object localView(Object composer) throws ReflectiveOperationException { return consume.invoke(composer, viewLocal); }
+        private volatile Object foundViewLocal;
+
+        /** The Android View local is lettered differently between builds, so it is told by its value. */
+        Object localView(Object composer) throws ReflectiveOperationException {
+            Object known = foundViewLocal;
+            Object value = consume.invoke(composer, known != null ? known : viewLocal);
+            if (known != null || value instanceof View) return value;
+            Class<?> holder = load(composer.getClass().getClassLoader(),
+                    "androidx.compose.ui.platform.AndroidCompositionLocals_androidKt");
+            for (Field field : holder.getDeclaredFields()) {
+                if (!java.lang.reflect.Modifier.isStatic(field.getModifiers()) || field.getType() != viewLocal.getClass()) continue;
+                field.setAccessible(true);
+                Object local = field.get(null);
+                Object candidate = consume.invoke(composer, local);
+                if (candidate instanceof View) {
+                    foundViewLocal = local;
+                    return candidate;
+                }
+            }
+            return value;
+        }
         boolean idle(Object state) throws ReflectiveOperationException {
             return !Boolean.TRUE.equals(scrolling.invoke(state)) && pendingDelta.getFloat(state) == 0f;
         }
-        boolean closed(Object repo) throws ReflectiveOperationException { return ((AtomicBoolean) closing.get(manager.get(repo))).get(); }
-        boolean busy(Object repo) throws ReflectiveOperationException { return !((Collection<?>) activeLoad.get(manager.get(repo))).isEmpty(); }
+        boolean closed(Object repo) throws ReflectiveOperationException {
+            return closing != null && ((AtomicBoolean) closing.get(manager.get(repo))).get();
+        }
+        boolean busy(Object repo) throws ReflectiveOperationException {
+            if (activeLoad != null) return !((Collection<?>) activeLoad.get(manager.get(repo))).isEmpty();
+            Object job = ((AtomicReference<?>) manager.get(repo)).get();
+            if (job == null) return false;
+            // Job's methods are renamed, but its description keeps the state word.
+            String state = job.toString();
+            return !state.contains("{Completed}") && !state.contains("{Cancelled}");
+        }
         Binding binding(Object model, Object callback) throws ReflectiveOperationException {
             Gap gap = gap(model);
             if (gap == null || !named(callback, Names.SINK)) return null;

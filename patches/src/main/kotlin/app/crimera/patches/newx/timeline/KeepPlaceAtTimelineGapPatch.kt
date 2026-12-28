@@ -144,7 +144,24 @@ val keepPlaceAtTimelineGapPatch = patch(
                 Loader(owner, method, holder.third.name, active, closing.third.name)
             }
         }
-        val loader = requireExactlyOne("NewX native timeline load", loaders)
+        // Older builds have no in-flight set: each load cancels the last one, kept as a Job reference.
+        val jobLoaders = if (loaders.isNotEmpty()) emptyList() else {
+            repositories.filter { repoInterface in it.interfaces }.flatMap { owner ->
+                owner.methods.filter { it.returnType == "V" && it.gapTypes() == loadParameters }.mapNotNull { method ->
+                    val body = method.gapBody()
+                    val calls = body.mapNotNull { it.getReference<MethodReference>() }
+                    val reference = "Ljava/util/concurrent/atomic/AtomicReference;"
+                    if (calls.none { it.definingClass == reference && it.name == "set" } ||
+                        calls.none { it.parameterTypes.map(CharSequence::toString) == listOf("Ljava/util/concurrent/CancellationException;") }
+                    ) return@mapNotNull null
+                    val field = body.mapNotNull { it.getReference<FieldReference>() }
+                        .filter { it.definingClass == owner.type && it.type == reference }
+                        .map { it.name }.distinct().singleOrNull() ?: return@mapNotNull null
+                    Loader(owner, method, field, "", "")
+                }
+            }
+        }
+        val loader = requireExactlyOne("NewX native timeline load", loaders + jobLoaders)
         val batch = DetachedNewXMethodBatch()
         val list = requireExactlyOne("NewX Home gap list binding", Fingerprint(
             definingClass = renderer.first.type, name = renderer.second.name, returnType = "V",
@@ -159,7 +176,7 @@ val keepPlaceAtTimelineGapPatch = patch(
             invokeStatic(methodReference("$GAP_EXTENSION->beforeLoad($GAP_OBJECT$GAP_OBJECT$GAP_OBJECT)V"), repo, repo + 1, repo + 2)
         }
         val measure = requireExactlyOne("NewX lazy timeline measure", Fingerprint(
-            definingClass = "Landroidx/compose/foundation/lazy/", returnType = "Landroidx/compose/ui/layout/f1;",
+            definingClass = "Landroidx/compose/foundation/lazy/", returnType = "Landroidx/compose/ui/layout/",
             custom = { method, _ -> method.gapTypes().let { types ->
                     types.size == 2 && types[0].startsWith("Landroidx/compose/foundation/lazy/layout/") && types[1] == "J" } },
             filters = listOf(string("invalid beforeContentPadding"), string("negative currentFirstItemScrollOffset")),
@@ -168,17 +185,23 @@ val keepPlaceAtTimelineGapPatch = patch(
         val locate = requireExactlyOne("NewX scroll key lookup", layout.instructions.indices.filter { i ->
             val ref = layout.instructions[i].getReference<MethodReference>() ?: return@filter false
             val types = ref.parameterTypes.map(CharSequence::toString)
-            ref.returnType == "I" && types.size == 3 && types[0].startsWith("Landroidx/compose/foundation/lazy/layout/") &&
-                types[1] == GAP_OBJECT && types[2] == "I"
+            // The same lookup takes its provider, key and last index in a different order between builds.
+            ref.returnType == "I" && types.size == 3 && GAP_OBJECT in types && "I" in types &&
+                types.count { it.startsWith("Landroidx/compose/foundation/lazy/layout/") } == 1
         })
         val call = layout.instructions[locate] as? FiveRegisterInstruction
             ?: throw PatchException("NewX timeline key lookup is not a five-register invoke")
+        val lookupTypes = layout.instructions[locate].getReference<MethodReference>()!!.parameterTypes
+            .map(CharSequence::toString)
+        val arguments = listOf(call.registerC, call.registerD, call.registerE)
+        val provider = arguments[lookupTypes.indexOfFirst { it.startsWith("Landroidx/compose/foundation/lazy/layout/") }]
+        val keyArgument = arguments[lookupTypes.indexOf(GAP_OBJECT)]
         val keyRead = layout.instructions[locate - 1] as? TwoRegisterInstruction
         val positionRead = layout.instructions[locate - 5] as? TwoRegisterInstruction
         val start = locate - 5
         val anchorField = layout.instructions[start].getReference<FieldReference>()
         val positionKeyField = layout.instructions[locate - 1].getReference<FieldReference>()
-        if (call.registerCount != 3 || keyRead?.opcode != Opcode.IGET_OBJECT || keyRead.registerA != call.registerD ||
+        if (call.registerCount != 3 || keyRead?.opcode != Opcode.IGET_OBJECT || keyRead.registerA != keyArgument ||
             anchorField == null || anchorField.definingClass != stateType || anchorField.name != "e" ||
             positionKeyField?.definingClass != anchorField.type || positionKeyField.name != "e" ||
             positionKeyField.type != GAP_OBJECT ||
@@ -187,14 +210,15 @@ val keepPlaceAtTimelineGapPatch = patch(
         }
         layout.insertHook(start, relocateBranchTargets = true) {
             invokeStatic(methodReference("$GAP_EXTENSION->beforeMeasure($GAP_OBJECT$GAP_OBJECT)V"),
-                positionRead.registerB, call.registerC)
+                positionRead.registerB, provider)
         }
         val (rowClass, rowMethod) = requireExactlyOne("NewX real cursor row drawing", cursorUi.flatMap { owner ->
             owner.methods.filter { method ->
                 val types = method.gapTypes()
-                method.returnType == "V" && types.size == 7 && types[0].startsWith("Lcom/x/urt/scroll/") &&
+                method.returnType == "V" && types.size in 6..7 && types[0].startsWith("Lcom/x/urt/scroll/") &&
                     types[1] == "Z" && types[2].startsWith("Landroidx/compose/foundation/layout/") &&
-                    types.drop(3) == listOf(GAP_MODIFIER, "Z", GAP_COMPOSER, "I")
+                    // Newer builds pass one more flag between the modifier and the composer.
+                    types.drop(3).filterNot { it == "Z" } == listOf(GAP_MODIFIER, GAP_COMPOSER, "I")
             }.map { owner to it }
         })
         val row = requireExactlyOne("NewX real cursor row drawing", Fingerprint(
@@ -202,15 +226,17 @@ val keepPlaceAtTimelineGapPatch = patch(
         ).scopedMatchAll())
         val draw = batch.draft(row.classDef, row.method)
         val model = draw.p0Register
-        draw.insertHook(0, excludedRegisters = (model..model + 7).toList(), relocateBranchTargets = false) {
+        val flags = model + rowMethod.parameterTypes.size
+        val composer = flags - 1
+        draw.insertHook(0, excludedRegisters = (model..flags).toList(), relocateBranchTargets = false) {
             val replacement = scratchRegister(RegisterLimit.FOUR_BIT)
-            invokeStatic(methodReference("$GAP_EXTENSION->withDraw($GAP_OBJECT$GAP_OBJECT$GAP_OBJECT)$GAP_OBJECT"), model, model + 4, model + 6)
+            invokeStatic(methodReference("$GAP_EXTENSION->withDraw($GAP_OBJECT$GAP_OBJECT$GAP_OBJECT)$GAP_OBJECT"), model, model + 4, composer)
             moveResult(replacement, GAP_OBJECT)
             ifEqz(replacement, Target.Original)
             checkCast(replacement, GAP_MODIFIER)
             move(model + 4, replacement, GAP_MODIFIER)
             // Slot three is the modifier in the cursor row's original Compose flags.
-            add(BuilderInstruction22s(Opcode.AND_INT_LIT16, model + 7, model + 7, 0x1c00.inv()))
+            add(BuilderInstruction22s(Opcode.AND_INT_LIT16, flags, flags, 0x1c00.inv()))
         }
         val click = requireExactlyOne("NewX native inline gap click", Fingerprint(
             definingClass = clickClass.type, name = "invoke", returnType = GAP_OBJECT,
@@ -322,22 +348,21 @@ val keepPlaceAtTimelineGapPatch = patch(
             onlyField("NewX cursor click item", eventType) { it == cursorType },
         ) + resolveWindowBoundsFields() + resolveRememberContract().consume + resolveDrawContent()
         requireHostMembers(rowClass.type, "${labelledField(rowClass.type, ", isLoadingContentForCursor=")}:Z")
-        requireHostMembers("Landroidx/compose/ui/layout/n;", "t(Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function1;)", "g(Landroidx/compose/ui/layout/h0;Z)")
-        requireHostMembers("Landroidx/compose/ui/layout/h0;", "$attached():Z")
         requireHostMembers(stateType, "h()", "a():Z", "h:F", "e")
-        // The lazy list's own measure result and scroll position carry no printable labels, so
-        // their members stay fixed. Fail here rather than go silently dead on the phone.
+        // The lazy list's own measure result and scroll position carry no printable labels.
         val stateClass = classDefBy(stateType)
-        requireHostMembers(requireExactlyOne("NewX lazy layout result", stateClass.methods.filter {
+        val window = resolveLazyWindowFields(requireExactlyOne("NewX lazy layout result", stateClass.methods.filter {
             it.name == "h" && it.parameterTypes.isEmpty()
-        }).returnType, "n:Ljava/util/List;", "o:I", "p:I", "r:Z", "s")
+        }).returnType)
+        val layoutNames = resolveLayoutNames()
         val position = requireExactlyOne("NewX lazy scroll position", stateClass.fields.filter { it.name == "e" }).type
         requireHostMembers(position, "e", "a(II)")
         mutableClassDefBy(GAP_EXTENSION).methods.single { it.name == "hostNames" }.returnEarly(
             listOf(content.type.dotted(), loader.owner.type.dotted(), rowClass.type.dotted(), sink.dotted(),
                 presenter.type.dotted(), key.dotted(), eventType.dotted(), stateType.dotted(),
                 drawWithContentOwner.dotted(), drawWithContent, attached, loader.field, loader.active, loader.closing,
-            ).plus(members).joinToString("|"),
+            ).plus(members).plus(listOf(layoutNames.coordinates.dotted(), layoutNames.boundsOwner.dotted(),
+                layoutNames.bounds, layoutNames.owner.dotted(), layoutNames.onPlaced)).plus(window).joinToString("|"),
         )
         // The scrollbar also annotates this entry. Edit the indexed live method in
         // place so its dormant fingerprint does not retain a replaced method object.

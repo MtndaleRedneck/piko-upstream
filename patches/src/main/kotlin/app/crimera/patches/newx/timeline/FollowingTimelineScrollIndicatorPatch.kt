@@ -532,24 +532,14 @@ val followingTimelineScrollIndicatorPatch = patch(
                     val layoutInfo = requireExactlyOne("NewX lazy layout result", classDefBy(stateType).methods.filter {
                         it.name == "h" && it.parameterTypes.isEmpty()
                     }).returnType
-                    // The result's members are lettered in declaration order: the visible rows, then
-                    // viewport start and end, item count, reversed, orientation and end padding.
-                    val members = classDefBy(layoutInfo).instanceFields.sortedBy { it.name }
-                    val rows = requireExactlyOne("NewX lazy visible rows", members.indices.filter {
-                        members[it].type == "Ljava/util/List;"
-                    })
-                    val window = members.subList(rows, minOf(rows + 7, members.size))
-                    if (window.size != 7 || window.map { it.type.takeIf { type -> type.length == 1 } ?: "L" } !=
-                        listOf("L", "I", "I", "I", "Z", "L", "I")
-                    ) throw PatchException("NewX lazy layout result members moved")
-                    requireHostMembers(layoutInfo, "a")
+                    val window = resolveLazyWindowFields(layoutInfo)
                     listOf(attached, measuredRow.removeSurrounding("L", ";").replace('/', '.'),
                         remember.observer, remember.remembered, remember.forgotten, remember.abandoned,
                         remember.read, remember.write).plus(resolveWindowBoundsFields())
                         .plus(listOf(remember.startGroup, remember.endGroup, remember.consume, resolveDrawContent()))
                         .plus(listOf(layout.coordinates.removeSurrounding("L", ";").replace('/', '.'),
                             layout.boundsOwner.removeSurrounding("L", ";").replace('/', '.'), layout.bounds))
-                        .plus(window.map { it.name })
+                        .plus(window)
                         .joinToString("|")
                 },
             )
