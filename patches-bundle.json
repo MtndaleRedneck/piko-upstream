@@ -1,7 +1,7 @@
 {
-  "version": "3.13.0-dev.4-ui.79",
-  "created_at": "2026-12-28T22:03:13Z",
-  "description": "The compact glass navigation bar now works on X 12.48.1, 12.49.0, and 12.50.0 as well as 12.53.0 and 12.54.3, and was rebuilt so X updates are less likely to break it. The bar is still shorter, but no longer drawn narrower, and its icons stay normal size. This build was checked by automated patching and tests only, not tried on a phone.",
-  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.13.0-dev.4-ui.79/patches-3.13.0-dev.4-ui.79.mpp",
-  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.13.0-dev.4-ui.79"
+  "version": "3.13.0-dev.4-ui.80",
+  "created_at": "2026-12-28T23:43:25Z",
+  "description": "This takes the compact glass navigation bar back to how it was before ui.79, which broke it. So the compact bar again works on X 12.53.0 and 12.54.3 only, not 12.48.1 to 12.50.0. The Compose button in the glass bar (compact off) is now a true circle instead of an oval. Checked by automated patching and tests only, not tried on a phone.",
+  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.13.0-dev.4-ui.80/patches-3.13.0-dev.4-ui.80.mpp",
+  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.13.0-dev.4-ui.80"
 }
