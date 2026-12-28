@@ -19,15 +19,16 @@ public final class ClassicNavIcons {
 
     public static Object icon(Object style, Object tab, boolean selected, Object data, Object original) {
         boolean enabled = SettingsRegistry.getBooleanOrDefault(KEY, false);
-        String styleName = style == null ? "" : style.getClass().getName();
-        int mode = "com.x.main.m0".equals(styleName) ? 2 : "com.x.main.o0".equals(styleName) ? 1 : 0;
+        // The stock style objects print their own names, which do not change between builds.
+        String styleName = String.valueOf(style);
+        int mode = "GlassBar".equals(styleName) ? 2 : "SlidingBar".equals(styleName) ? 1 : 0;
         if (mode == 0 || original == null || !(tab instanceof Enum) || !enabled || ClassicComposeBar.isAction(data)) {
             record(mode, tab, selected, enabled ? 1 : 0);
             return original;
         }
-        // m0 is the glass bar; o0 is the regular/compact bar. Rails keep their stock art.
+        // GlassBar is the glass bar; SlidingBar is the regular/compact bar. Rails keep their stock art.
         String kind = ((Enum<?>) tab).name();
-        // Pinned 12.53.0 uses COMMUNITIES; keep the alias consistent with the bar editor.
+        // Some builds use COMMUNITIES; keep the alias consistent with the bar editor.
         if ("COMMUNITY".equals(kind)) kind = "COMMUNITIES";
         String key = kind.toLowerCase(Locale.ROOT) + (selected ? "_fill" : "_line");
         Object cached = CACHE.get(key);
