@@ -22,6 +22,7 @@ import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import app.morphe.patcher.util.returnEarly
 import app.morphe.patcher.patch.classDefBy
+import app.morphe.patcher.patch.classDefByOrNull
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
@@ -47,7 +48,6 @@ import com.android.tools.smali.dexlib2.iface.reference.StringReference
 
 private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
 private const val MEASURER = "Landroidx/compose/foundation/lazy/u;"
-private const val KIND = "Lcom/x/models/timelines/u;"
 private const val ROWS = "Lapp/morphe/extension/newx/timeline/FollowingScrollbarRows;"
 private const val MODIFIER = "Landroidx/compose/ui/Modifier;"
 private const val DRAW_BLOCK = "Lkotlin/jvm/functions/Function1;"
@@ -104,9 +104,10 @@ val followingTimelineScrollIndicatorPatch = patch(
                     types[0].startsWith("Landroidx/compose/foundation/lazy/") &&
                     types.drop(3) == listOf(DRAW_BLOCK, MODIFIER, MODIFIER, COMPOSER, "I")
                 ) lazyList += owner to candidate
-                if (candidate.returnType == "V" && types.size == 11 && types[0].startsWith("Lcom/x/profilepicture/") &&
-                    types[4].startsWith("Lcom/x/home/tabbed/refresh/") && types[5] == "Z" &&
-                    types.drop(8) == listOf(MODIFIER, COMPOSER, "I")
+                // Older builds take one callback fewer.
+                if (candidate.returnType == "V" && types.size in 10..11 && types[0].startsWith("Lcom/x/profilepicture/") &&
+                    types.takeLast(3) == listOf(MODIFIER, COMPOSER, "I") &&
+                    types.indices.any { types[it].startsWith("Lcom/x/home/tabbed/refresh/") && types.getOrNull(it + 1) == "Z" }
                 ) headers += owner to candidate
                 if (candidate.name == "invoke" && types == listOf(OBJECT) && candidate.returnType == OBJECT) {
                     val references = candidate.body().mapNotNull { it.getReference<MethodReference>()?.toString() }
@@ -128,9 +129,12 @@ val followingTimelineScrollIndicatorPatch = patch(
             definingClass = rendererType, name = "e", returnType = "V",
         ).scopedMatchAll())
         val method = batch.draft(renderer.classDef, renderer.method)
+        // The kind is the renderer's one timeline-model enum; its short name differs per build.
         val kindIndex = requireExactlyOne("NewX timeline kind argument", method.parameterTypes.indices.filter {
-            method.parameterTypes[it].toString() == KIND
+            val type = method.parameterTypes[it].toString()
+            type.startsWith("Lcom/x/models/timelines/") && classDefByOrNull(type)?.superclass == "Ljava/lang/Enum;"
         })
+        val KIND = method.parameterTypes[kindIndex].toString()
         val kindParameter = method.parameterRegister(kindIndex)
         val site = requireExactlyOne("NewX existing timeline list rendering", method.instructions.indices.filter { index ->
             val instruction = method.instructions[index] as? Instruction3rc ?: return@filter false
@@ -263,7 +267,15 @@ val followingTimelineScrollIndicatorPatch = patch(
         }
 
         val jumpMatch = requireExactlyOne("NewX LazyList requestScrollToItem", Fingerprint(
-            definingClass = stateType, name = "j", returnType = "V", parameters = listOf("I", "I"),
+            definingClass = stateType, returnType = "V", parameters = listOf("I", "I"),
+            // The position request is the (index, offset) method that forwards to (index, offset, force).
+            custom = { method, _ ->
+                method.implementation?.instructions?.any {
+                    val call = it.getReference<MethodReference>()
+                    call?.definingClass == stateType && call.returnType == "V" &&
+                        call.parameterTypes.map(CharSequence::toString) == listOf("I", "I", "Z")
+                } == true
+            },
         ).scopedMatchAll())
         val jump = batch.draft(jumpMatch.classDef, jumpMatch.method)
         val jumpBody = jump.instructions
@@ -271,7 +283,10 @@ val followingTimelineScrollIndicatorPatch = patch(
         if (tail?.opcode != Opcode.INVOKE_VIRTUAL || tail.registerCount != 4 ||
             tail.registerC != jump.p0Register || tail.registerD != jump.parameterRegister(0) ||
             tail.registerE != jump.parameterRegister(1) ||
-            tail.getReference<MethodReference>()?.toString() != "$stateType->l(IIZ)V" ||
+            tail.getReference<MethodReference>()?.let {
+                it.definingClass == stateType && it.returnType == "V" &&
+                    it.parameterTypes.map(CharSequence::toString) == listOf("I", "I", "Z")
+            } != true ||
             jumpBody.lastOrNull()?.opcode != Opcode.RETURN_VOID) {
             throw PatchException("NewX exact LazyList position request changed")
         }

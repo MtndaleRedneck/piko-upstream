@@ -1,5 +1,8 @@
 package app.crimera.patches.newx.timeline
 
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction
+import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
+import app.crimera.patches.newx.misc.inlineactions.provesValueFromInstructionOnSourcePaths
 import app.crimera.bytecode.insertHook
 import app.crimera.bytecode.methodReference
 import app.crimera.patches.common.requireExactlyOne
@@ -110,6 +113,13 @@ private fun Method.constantAt(index: Int, register: Int): Int? {
         predecessors[at].forEach { queue += it to source }
     }
     return values.singleOrNull()
+}
+
+/** The register carrying parameter [position] of a static call. */
+private fun Instruction.argumentRegister(position: Int): Int {
+    val types = getReference<MethodReference>()!!.parameterTypes.map(CharSequence::toString)
+    val word = types.take(position).sumOf { (if (it == "J" || it == "D") 2 else 1) as Int }
+    return if (this is RegisterRangeInstruction) startRegister + word else registersUsed[word]
 }
 
 private typealias ClassWalker = ((ClassDef) -> Unit) -> Unit
@@ -235,9 +245,19 @@ val classicComposeQuillPatch = patch(
 
         val sites = linkedSetOf<IconSite>()
         val quillField = QuillIconCatalogFingerprint.scopedMatchAll().singleOrNull()?.let { catalogField(it).toString() }
-        fun Method.drawsStockQuill() = implementation?.instructions?.any {
-            it.getReference<FieldReference>()?.toString() == quillField
-        } == true && quillField != null
+        // Only a quill that is handed to an icon parameter counts; merely loading it does not.
+        fun Method.drawsStockQuill(): Boolean {
+            val code = implementation?.instructions?.toList() ?: return false
+            return code.indices.any { load ->
+                if (quillField == null || code[load].getReference<FieldReference>()?.toString() != quillField) return@any false
+                val register = (code[load] as OneRegisterInstruction).registerA
+                (load + 1..minOf(load + 24, code.lastIndex)).any { use ->
+                    val types = code[use].getReference<MethodReference>()?.parameterTypes?.map(CharSequence::toString)
+                    types != null && COMPOSE_ICON_TYPE in types && provesValueFromInstructionOnSourcePaths(load, register, use,
+                        code[use].argumentRegister(types.indexOf(COMPOSE_ICON_TYPE)))
+                }
+            }
+        }
         ComposeButtonFingerprint.scopedMatchAll().forEach { match ->
             val direct = match.method.iconLoads().map { IconSite(match.method, it) }
             // Some buttons only set the label here and draw the icon in a content lambda.
