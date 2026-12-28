@@ -9,15 +9,14 @@ import app.crimera.patches.newx.settings.Categories
 import app.crimera.patches.newx.settings.newXToggle
 import app.crimera.patches.settings.settingStrings
 import app.crimera.patches.newx.utils.unsupportedOnMount
+import app.crimera.patches.newx.utils.Constants.COMPATIBILITY_NEW_X
 import app.morphe.patcher.Fingerprint
+import app.morphe.patcher.Match
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.literal
 import app.morphe.patcher.resource.ResourceType
 import app.morphe.patcher.resource.resourceId
 import app.morphe.patcher.util.getReference
-import app.morphe.patcher.patch.ApkFileType
-import app.morphe.patcher.patch.AppTarget
-import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.patch
 import app.morphe.util.ResourceGroup
@@ -40,6 +39,7 @@ import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 
 private const val ICONS_PACKAGE = "Lcom/x/icons/"
 private const val COMPOSE_ICON_DRAWABLE = "ic_vector_plus"
+private const val QUILL_ICON_DRAWABLE = "ic_vector_feather"
 private const val COMPOSE_LABEL_STRING = "tweet_fab_item"
 internal const val COMPOSE_ICON_TYPE = "Lcom/x/icons/b;"
 internal const val COMPOSE_ICON_SELECT = "Lapp/morphe/extension/newx/timeline/ClassicComposeIcon;->select(Ljava/lang/Object;)Ljava/lang/Object;"
@@ -49,6 +49,13 @@ private object ComposeIconCatalogFingerprint : Fingerprint(
     definingClass = ICONS_PACKAGE,
     name = "<clinit>",
     filters = listOf(literal({ resourceId(ResourceType.DRAWABLE, COMPOSE_ICON_DRAWABLE) })),
+)
+
+/** The stock quill entry; some builds already draw it on the large-screen compose button. */
+private object QuillIconCatalogFingerprint : Fingerprint(
+    definingClass = ICONS_PACKAGE,
+    name = "<clinit>",
+    filters = listOf(literal({ resourceId(ResourceType.DRAWABLE, QUILL_ICON_DRAWABLE) })),
 )
 
 /** Every renderer that labels a button with the stock new-post string. */
@@ -61,8 +68,10 @@ private data class IconSite(val method: Method, val index: Int)
 private data class Construction(val caller: Method, val discriminator: Int?)
 
 /** The catalog field holding the stock plus icon; X renames it between builds. */
-internal fun resolveComposeIconField(): FieldReference {
-    val catalog = requireExactlyOne("NewX compose icon catalog", ComposeIconCatalogFingerprint.scopedMatchAll())
+internal fun resolveComposeIconField(): FieldReference =
+    catalogField(requireExactlyOne("NewX compose icon catalog", ComposeIconCatalogFingerprint.scopedMatchAll()))
+
+private fun catalogField(catalog: Match): FieldReference {
     val literalIndex = catalog.instructionMatches.first().index
     return catalog.method.instructions.drop(literalIndex)
         .firstOrNull { it.opcode == Opcode.SPUT_OBJECT }
@@ -206,8 +215,7 @@ val classicComposeQuillPatch = patch(
     default = true,
 ) {
     unsupportedOnMount(default = true)
-    compatibleWith(Compatibility(name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM,
-        appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29), AppTarget(version = "12.54.3-prod.01", minSdk = 29))))
+    compatibleWith(COMPATIBILITY_NEW_X)
     category("Experimental")
     dependsOn(classicDeviceDiagnosticsPatch)
     dependsOn(newXExtensionPatch, classicComposeQuillResourcePatch)
@@ -226,18 +234,23 @@ val classicComposeQuillPatch = patch(
         }?.map { it.index }.orEmpty()
 
         val sites = linkedSetOf<IconSite>()
+        val quillField = QuillIconCatalogFingerprint.scopedMatchAll().singleOrNull()?.let { catalogField(it).toString() }
+        fun Method.drawsStockQuill() = implementation?.instructions?.any {
+            it.getReference<FieldReference>()?.toString() == quillField
+        } == true && quillField != null
         ComposeButtonFingerprint.scopedMatchAll().forEach { match ->
             val direct = match.method.iconLoads().map { IconSite(match.method, it) }
             // Some buttons only set the label here and draw the icon in a content lambda.
             val found = direct.ifEmpty {
                 iconLambdaSites(match.method, { action -> classDefForEach { action(it) } }) { it.iconLoads() }
             }
-            if (found.isEmpty()) {
+            if (found.isEmpty() && !match.method.drawsStockQuill()) {
                 throw PatchException("NewX compose button has no icon site: ${match.method}")
             }
             sites += found
         }
 
+        if (sites.isEmpty()) throw PatchException("NewX compose button has no icon site")
         sites.groupBy { it.method }.forEach { (method, methodSites) ->
             val target = mutableClassDefBy(method.definingClass).methods.single {
                 MethodUtil.methodSignaturesMatch(it, method)
