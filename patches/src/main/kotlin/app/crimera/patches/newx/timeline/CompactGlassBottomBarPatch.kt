@@ -88,6 +88,15 @@ val compactGlassBottomBarPatch = patch(
     }
 }
 
+/** How a loaded height is consumed. Only these count; anything else leaves the value stock. */
+private enum class Sink {
+    /** Converted to pixels by Compose's Density. */
+    PIXELS,
+
+    /** Handed to a layout size modifier, or stored as a glass dp field after float math. */
+    SIZE,
+}
+
 /** (instruction index, register) of every load of a bar height that is then used as a size. */
 private fun dimensionSites(method: Method, pillFields: Set<String>): List<Pair<Int, Int>> {
     val body = method.implementation?.instructions?.toList() ?: return emptyList()
@@ -101,35 +110,64 @@ private fun dimensionSites(method: Method, pillFields: Set<String>): List<Pair<I
     val loads = body.indices.mapNotNull { index ->
         val size = value(body[index]) ?: return@mapNotNull null
         val register = (body[index] as OneRegisterInstruction).registerA
-        if (usedAsSize(body, index, register)) Triple(index, register, size) else null
+        val sink = sinkOf(body, index, register) ?: return@mapNotNull null
+        Load(index, register, size, sink)
     }
-    // 48 is also an ordinary touch target. It is the shrunk pill only beside the full pill height.
-    val hasPill = loads.any { it.third == PILL }
-    return loads.filter { it.third != COLLAPSED || hasPill }.map { it.first to it.second }
+    // 48dp is also the ordinary touch target, declared as a modifier size. It is the shrunk pill
+    // only where this method turns both it and the full pill height into pixels.
+    val measuresPill = loads.any { it.size == PILL && it.sink == Sink.PIXELS }
+    return loads.filter { it.size != COLLAPSED || (measuresPill && it.sink == Sink.PIXELS) }
+        .map { it.index to it.register }
 }
 
-/** The first read of the loaded value passes it on as a float size, not as a count or a ratio. */
-private fun usedAsSize(body: List<Instruction>, load: Int, register: Int): Boolean {
+private class Load(val index: Int, val register: Int, val size: Float, val sink: Sink)
+
+/**
+ * Follows the loaded value forward through moves and float addition to what consumes it. Gives up
+ * when the register is overwritten, the straight line ends, or the consumer is not a known size use.
+ */
+private fun sinkOf(body: List<Instruction>, load: Int, register: Int): Sink? {
     var current = register
-    for (instruction in body.subList(load + 1, body.size)) {
-        if (current !in instruction.registersUsed) continue
-        val name = instruction.opcode.name
+    var index = load + 1
+    while (index < body.size) {
+        val instruction = body[index++]
+        val opcode = instruction.opcode
+        val name = opcode.name
+        if (name.startsWith("goto") || name.startsWith("return") || name.endsWith("switch") || opcode == Opcode.THROW) {
+            return null
+        }
+        val written = (instruction as? OneRegisterInstruction)?.registerA?.takeIf { opcode.setsRegister() }
+        val addition = opcode == Opcode.ADD_FLOAT || opcode == Opcode.ADD_FLOAT_2ADDR
+        val moved = name.startsWith("move") && instruction is TwoRegisterInstruction && instruction.registerB == current
         when {
-            name.startsWith("move") && instruction is TwoRegisterInstruction && instruction.registerB == current ->
-                current = instruction.registerA
-            instruction.opcode == Opcode.SPUT || instruction.opcode == Opcode.ADD_FLOAT ||
-                instruction.opcode == Opcode.ADD_FLOAT_2ADDR -> return true
+            moved -> current = written ?: return null
+            addition && current in instruction.registersUsed -> current = written ?: return null
+            written == current -> return null
+            current !in instruction.registersUsed -> Unit
+            opcode == Opcode.SPUT -> {
+                val field = instruction.getReference<FieldReference>() ?: return null
+                return Sink.SIZE.takeIf { field.type == "F" && field.definingClass.startsWith(GLASS_PACKAGE) }
+            }
             else -> {
-                val call = instruction.getReference<MethodReference>() ?: return false
+                val call = instruction.getReference<MethodReference>() ?: return null
+                val static = name.startsWith("invoke-static")
                 // Instance calls list the receiver first; wide arguments take two registers.
-                var position = if (instruction.opcode.name.startsWith("invoke-static")) 0 else 1
+                var position = if (static) 0 else 1
+                var passedAsFloat = false
                 for (type in call.parameterTypes.map(CharSequence::toString)) {
-                    if (type == "F" && instruction.registersUsed.getOrNull(position) == current) return true
+                    if (type == "F" && instruction.registersUsed.getOrNull(position) == current) passedAsFloat = true
                     position += if (type == "J" || type == "D") 2 else 1
                 }
-                return false
+                if (!passedAsFloat) return null
+                if (call.definingClass.startsWith("Landroidx/compose/ui/unit/")) return Sink.PIXELS
+                if (call.definingClass.startsWith("Landroidx/compose/foundation/layout/")) return Sink.SIZE
+                // A float helper (R8 merges the dp arithmetic into one): follow its result.
+                val result = body.getOrNull(index)
+                if (!static || call.returnType != "F" || result?.opcode != Opcode.MOVE_RESULT) return null
+                current = (result as OneRegisterInstruction).registerA
+                index++
             }
         }
     }
-    return false
+    return null
 }

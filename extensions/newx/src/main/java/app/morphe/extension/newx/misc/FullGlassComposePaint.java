@@ -4,6 +4,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
 import app.morphe.extension.crimera.settings.SettingsRegistry;
+import app.morphe.extension.newx.timeline.CompactGlassSize;
 import app.morphe.extension.newx.timeline.ClassicComposeIcon;
 import kotlin.jvm.functions.Function1;
 
@@ -39,7 +40,9 @@ public final class FullGlassComposePaint {
     }
 
     public static Function1<?, ?> forItem(Object item, Object composeIcon) {
-        if (!ClassicComposeBar.isGlassAction(item) || !SettingsRegistry.isLoaded()) return null;
+        if (!ClassicComposeBar.isGlassAction(item) || !SettingsRegistry.isLoaded()
+                // As before: the compact bar keeps its own small Compose art, not this paint.
+                || CompactGlassSize.enabled()) return null;
         Layer known = layer;
         if (known != null && known.icon() == composeIcon) return known.draw();
         try {
