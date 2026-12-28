@@ -147,7 +147,7 @@ internal fun installClassicComposeGlassHooks(batch: DetachedNewXMethodBatch, nav
 
     val rowMatch = glassItemRow()
     val row = batch.draft(rowMatch.classDef, rowMatch.method)
-    val rowList = row.parameterRegister(5)
+    val rowList = row.parameterRegister(row.parameterTypes.indexOfFirst { it.toString() == LIST })
     val tap = requireExactlyOne("NewX glass selectable tap", row.instructions.indices.filter { index ->
         val ref = row.instructions[index].getReference<MethodReference>()
         ref?.definingClass?.startsWith("Landroidx/compose/foundation/selection/") == true &&
@@ -213,7 +213,7 @@ internal fun installClassicComposeGlassHooks(batch: DetachedNewXMethodBatch, nav
 private fun glassItemRow() = requireExactlyOne("NewX glass navigation item renderer", Fingerprint(
     definingClass = GLASS_PACKAGE, returnType = "V",
     custom = { method, _ -> method.parameterTypes.lastOrNull()?.toString() == "I" &&
-        method.parameterTypes.getOrNull(5)?.toString() == LIST &&
+        AccessFlags.STATIC.isSet(method.accessFlags) && method.parameterTypes.count { it.toString() == LIST } == 1 &&
         method.parameterTypes.getOrNull(1)?.toString()?.startsWith(GLASS_PACKAGE) == true },
 ).scopedMatchAll())
 
@@ -322,12 +322,13 @@ private const val DRAW_SCOPE = "Landroidx/compose/ui/graphics/drawscope/d;"
 private const val COMPACT = "Lapp/morphe/extension/newx/timeline/CompactGlassPaint;"
 
 private fun rememberIndicatorSlots(row: app.morphe.patcher.util.proxy.mutableTypes.MutableMethod) {
-    if (row.parameterTypes.getOrNull(1)?.toString()?.startsWith("Lcom/x/ui/common/glass/") != true || row.parameterTypes.getOrNull(5)?.toString() != LIST) {
+    val types = row.parameterTypes.map(CharSequence::toString)
+    if (types.getOrNull(1)?.startsWith(GLASS_PACKAGE) != true || types.count { it == LIST } != 1) {
         throw PatchException("Glass highlight selection geometry moved")
     }
     row.addInstructions(0, """
         move-object/from16 t0, p1
-        move-object/from16 t1, p5
+        move-object/from16 t1, v${row.parameterRegister(types.indexOf(LIST))}
         invoke-static {t0, t1}, $HIGHLIGHT->rememberSlots($OBJ$LIST)V
     """.trimIndent())
 }
