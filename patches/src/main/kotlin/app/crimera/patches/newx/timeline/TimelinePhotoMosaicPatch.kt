@@ -10,6 +10,8 @@ import app.crimera.patches.newx.utils.DetachedNewXMethodBatch
 import app.crimera.patches.common.scopedMatchAll
 import app.crimera.patches.newx.misc.inlineactions.provesValueFromInstruction
 import app.crimera.patches.newx.misc.inlineactions.parameterRegister
+import app.crimera.patches.newx.misc.inlineactions.provesValueFromInstructionOnSourcePaths
+import app.crimera.patches.newx.misc.inlineactions.provesValueFromInstructions
 import app.crimera.patches.newx.settings.Categories
 import app.crimera.patches.newx.settings.newXToggle
 import app.crimera.patches.newx.utils.unsupportedOnMount
@@ -23,6 +25,7 @@ import app.morphe.patcher.opcode
 import app.morphe.patcher.patch.ApkFileType
 import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.classDefBy
+import app.morphe.patcher.patch.classDefByOrNull
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.patch
@@ -41,7 +44,6 @@ import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 private const val OBJECT = "Ljava/lang/Object;"
 private const val MOSAIC = "Lapp/morphe/extension/newx/timeline/TimelinePhotoMosaic;"
 private const val GRID_GUARD = "$MOSAIC->supportsGrid(Ljava/util/List;)Z"
-private const val DISPLAY_MEDIA_LIST = "Lkotlinx/collections/immutable/d;"
 
 private fun mediaModel(label: String) = Fingerprint(
     definingClass = "Lcom/x/models/",
@@ -120,6 +122,11 @@ val timelinePhotoMosaicPatch = patch(
         val CAROUSEL_STYLE = modelType("carousel style", "Carousel(showPageIndicator=")
         val POST_STATE = modelType("post state", "AvailablePost(entryId=")
         val MEDIA_STATE = onlyInterface(REGULAR_MEDIA)
+        // The immutable list interface has a different short name per build.
+        fun extendsList(type: String): Boolean = type == "Ljava/util/List;" ||
+            classDefByOrNull(type)?.interfaces?.any { extendsList(it) } == true
+        val DISPLAY_MEDIA_LIST = requireExactlyOne("NewX display media list type", classDefBy(REGULAR_MEDIA).fields
+            .map { it.type }.filter { it.startsWith("Lkotlinx/collections/immutable/") && extendsList(it) }.distinct())
         val MEDIA_STYLE = onlyInterface(CAROUSEL_STYLE)
         val NATIVE_GRID = requireExactlyOne("NewX native grid style", Fingerprint(
             definingClass = "Lcom/x/", name = "toString", returnType = "Ljava/lang/String;", parameters = emptyList(),
@@ -181,7 +188,7 @@ val timelinePhotoMosaicPatch = patch(
         val nativeRegularMediaList = body.take(branchIndex).mapNotNull { instruction ->
             instruction.getReference<FieldReference>()?.takeIf { reference ->
                 instruction.opcode == Opcode.IGET_OBJECT && reference.definingClass == REGULAR_MEDIA &&
-                    reference.type == "Lkotlinx/collections/immutable/d;"
+                    reference.type == DISPLAY_MEDIA_LIST
             }
         }.distinctBy { it.toString() }
         if (!referenceMediaLoad || nativeRegularMediaList.size != 1) {
@@ -231,9 +238,12 @@ val timelinePhotoMosaicPatch = patch(
 
         val detailMatch = requireExactlyOne("NewX primary post detail renderer", Fingerprint(returnType = "V", custom = { method, _ ->
             val parameters = method.parameterTypes.map(CharSequence::toString)
-            parameters.size == 8 && parameters[1] == "Z" && parameters[2] == "Landroidx/compose/ui/Modifier;" &&
-                parameters[4] == POST_STATE && parameters[5] == "Z" &&
-                parameters[6] == "Landroidx/compose/runtime/Composer;" && parameters[7] == "I" &&
+            // Some builds pass a leading state object, so match the tail around the post state.
+            val post = parameters.indexOf(POST_STATE)
+            parameters.size in 7..8 && post >= 3 && post == parameters.size - 4 &&
+                parameters[post - 3] == "Z" && parameters[post - 2] == "Landroidx/compose/ui/Modifier;" &&
+                parameters[post + 1] == "Z" &&
+                parameters[post + 2] == "Landroidx/compose/runtime/Composer;" && parameters[post + 3] == "I" &&
                 method.implementation?.instructions?.any {
                     it.opcode == Opcode.NEW_INSTANCE && it.getReference<TypeReference>()?.type == CAROUSEL_STYLE
                 } == true
@@ -251,9 +261,26 @@ val timelinePhotoMosaicPatch = patch(
         val constructor = detailBody[constructorCall] as Instruction3rc
         val nativeLayout = constructor.startRegister
         val layoutJoin = constructorCall + 1
+        // Either both style arms move into a joined register, or (older builds) both write the
+        // style register directly and the carousel arm jumps over the plain one.
         val join = detailBody[layoutJoin] as? TwoRegisterInstruction
-        if (join?.opcode != Opcode.MOVE_OBJECT_FROM16 || join.registerB != nativeLayout) {
-            throw PatchException("NewX detail style join changed")
+        val moved = join?.opcode == Opcode.MOVE_OBJECT_FROM16 && join.registerB == nativeLayout
+        val styleRegister: Int
+        val styleSources: List<Int>
+        if (moved) {
+            styleRegister = join!!.registerA
+            styleSources = listOf(layoutJoin)
+        } else {
+            val plain = (detailAllocation + 1..constructorCall + 3).singleOrNull { index ->
+                detailBody.getOrNull(index)?.let {
+                    it.opcode == Opcode.SGET_OBJECT && (it as OneRegisterInstruction).registerA == nativeLayout
+                } == true
+            }
+            if (detailBody[layoutJoin].opcode.name.startsWith("goto") != true || plain != constructorCall + 2) {
+                throw PatchException("NewX detail style join changed")
+            }
+            styleRegister = nativeLayout
+            styleSources = listOf(detailAllocation, plain)
         }
         val detailAllocInsn = detailBody[detailAllocation] as? OneRegisterInstruction
         if (detailAllocInsn?.registerA != nativeLayout) throw PatchException("NewX detail layout register changed")
@@ -272,21 +299,23 @@ val timelinePhotoMosaicPatch = patch(
         if (!detail.provesValueFromInstruction(listOrigin, photoList, listUse, photoList)) {
             throw PatchException("NewX detail media count no longer consumes the resolved display list")
         }
-        val photoGuardSite = layoutJoin + 1
+        // Without a joined move the hook sits inside the carousel arm, just before its jump.
+        val photoGuardSite = if (moved) layoutJoin + 1 else layoutJoin
         if (!detail.provesValueFromInstruction(listOrigin, photoList, photoGuardSite, photoList)) {
             throw PatchException("NewX detail shared photo guard no longer sees the resolved display list")
         }
         // The callback consumes its own captured style/list and the outer Post separately consumes
         // both. Prove the shared incoming objects at both calls before rewriting the style join.
         val consumers = detailBody.indices.filter { index ->
-            if (index <= layoutJoin) return@filter false
+            if (index <= layoutJoin + (if (moved) 0 else 1)) return@filter false
             val insn = detailBody[index] as? Instruction3rc ?: return@filter false
             val ref = insn.getReference<MethodReference>() ?: return@filter false
             ref.returnType == "V" && ref.parameterTypes.count { it.toString() == DISPLAY_MEDIA_LIST } == 1 &&
                 ref.parameterTypes.count { it.toString() == MEDIA_STYLE } == 1
         }
         // The inline media callback and the outer post card both consume the list and style.
-        if (consumers.size < 2) throw PatchException("NewX detail media consumers moved: ${consumers.size}")
+        // Older builds' callback captures no style, leaving the card as the only consumer.
+        if (consumers.size < (if (moved) 2 else 1)) throw PatchException("NewX detail media consumers moved: ${consumers.size}")
         for (consumer in consumers) {
             val call = detailBody[consumer] as Instruction3rc
             val ref = call.getReference<MethodReference>() ?: throw PatchException("Missing NewX detail media consumer")
@@ -294,19 +323,19 @@ val timelinePhotoMosaicPatch = patch(
             fun argument(type: String): Int = call.startRegister + (if (ref.name == "<init>") 1 else 0) +
                 signature.takeWhile { it != type }.fold(0) { words, parameter -> words + if (parameter == "J" || parameter == "D") 2 else 1 }
             if (!detail.provesValueFromInstruction(listOrigin, photoList, consumer, argument(DISPLAY_MEDIA_LIST)) ||
-                !detail.provesValueFromInstruction(layoutJoin, join.registerA, consumer, argument(MEDIA_STYLE))) {
+                !detail.provesValueFromInstructions(styleSources, styleRegister, consumer, argument(MEDIA_STYLE))) {
                 throw PatchException("NewX detail style or display list no longer reaches ${ref.definingClass}->${ref.name}")
             }
         }
         val nativeGrid = requireExactlyOne("NewX detail native grid type", detailBody.mapNotNull { instruction ->
             instruction.getReference<FieldReference>()?.takeIf { instruction.isNativeGrid(NATIVE_GRID) }
         }.distinctBy { it.toString() })
-        val detailState = detail.parameterRegister(4)
+        val detailState = detail.parameterRegister(detail.parameterTypes.indexOfFirst { it.toString() == POST_STATE })
         val detailMedia = requireExactlyOne("NewX detail regular media state field", detailBody.take(photoGuardSite)
             .mapNotNull { it.getReference<FieldReference>() }.filter { it.definingClass == POST_STATE && it.type == MEDIA_STATE }
             .distinctBy { it.toString() })
         // After the stock style join, leave single, special and already-default layouts alone.
-        val keepDetail = listOf(photoList, join.registerA, detailState)
+        val keepDetail = listOf(photoList, styleRegister, detailState)
         val detailSetting = showPhotoMosaic.injectRead(method = detail, index = photoGuardSite,
             excludedRegisters = keepDetail, registerConstraint = SettingReadRegisterConstraint.FOUR_BIT)
         detail.insertHook(index = detailSetting.nextIndex, excludedRegisters = keepDetail + detailSetting.register,
@@ -316,7 +345,7 @@ val timelinePhotoMosaicPatch = patch(
             invokeStatic(methodReference("$DEVICE_DIAG->postGridHook()V"))
             ifEqz(flag, Target.Original)
             invokeStatic(methodReference("$DEVICE_DIAG->postGridEnabled()V"))
-            move(work, join.registerA, OBJECT)
+            move(work, styleRegister, OBJECT)
             instanceOf(flag, work, CAROUSEL_STYLE)
             ifEqz(flag, Target.Original)
             move(work, detailState, POST_STATE)
@@ -337,7 +366,7 @@ val timelinePhotoMosaicPatch = patch(
             // This is before the inline media callback is constructed. The callback and its
             // outer post card must capture the same native grid style, not just the outer card.
             sget(work, nativeGrid)
-            move(join.registerA, work, MEDIA_STYLE)
+            move(styleRegister, work, MEDIA_STYLE)
         }
         // Alternate Post (separate from the nested quote above): l2.c creates the Post arm
         // of this merged lambda, which builds its own style and passes it to ordinary media.
@@ -347,58 +376,115 @@ val timelinePhotoMosaicPatch = patch(
                 .filter { it.originalMethod.definingClass.startsWith("Lcom/x/cards/impl/unified/") })
         val alternatePost = batch.draft(alternateMatch.classDef, alternateMatch.method)
         val alternateBody = alternatePost.instructions
-        val alternateTerminal = requireExactlyOne("NewX alternate Post native media call", alternateBody.indices.filter { i ->
+        val alternateTerminals = alternateBody.indices.filter { i ->
             val ref = alternateBody[i].getReference<MethodReference>()
             alternateBody[i] is Instruction3rc && alternateBody[i].opcode == Opcode.INVOKE_STATIC_RANGE && ref != null &&
                 ref.parameterTypes.count { it.toString() == MEDIA_STATE } == 1 &&
                 ref.parameterTypes.count { it.toString() == MEDIA_STYLE } == 1 && ref.returnType == "V"
-        })
-        val alternateCall = alternateBody[alternateTerminal] as Instruction3rc
-        val alternateRef = alternateCall.getReference<MethodReference>() ?: throw PatchException("Missing alternate Post media reference")
-        fun alternateArg(type: String) = alternateCall.startRegister + alternateRef.parameterTypes
-            .map(CharSequence::toString).takeWhile { it != type }.fold(0) { words, parameter ->
-                words + if (parameter == "J" || parameter == "D") 2 else 1
-            }
-        val alternateMedia = alternateArg(MEDIA_STATE)
-        val alternateStyle = alternateArg(MEDIA_STYLE)
-        val alternateMediaLoad = requireExactlyOne("NewX alternate Post state media load", alternateBody.indices.filter { i ->
-            val ref = alternateBody[i].getReference<FieldReference>()
-            i < alternateTerminal && alternateBody[i].opcode == Opcode.IGET_OBJECT &&
-                ref?.definingClass == POST_STATE && ref.type == MEDIA_STATE
-        })
-        val alternateOrigin = (alternateBody[alternateMediaLoad] as TwoRegisterInstruction).registerA
-        if (!alternatePost.provesValueFromInstruction(alternateMediaLoad, alternateOrigin, alternateTerminal, alternateMedia)) {
-            throw PatchException("NewX alternate renderer no longer passes Post state media to the native call")
         }
-        val alternateGrid = requireExactlyOne("NewX alternate Post native grid style", alternateBody.mapNotNull { instruction ->
-            instruction.getReference<FieldReference>()?.takeIf { instruction.isNativeGrid(NATIVE_GRID) }
-        }.distinctBy { it.toString() })
-        val nativeArguments = (alternateCall.startRegister until alternateCall.startRegister + alternateCall.registerCount).toList()
-        val alternateSetting = showPhotoMosaic.injectRead(method = alternatePost, index = alternateTerminal,
-            excludedRegisters = nativeArguments, registerConstraint = SettingReadRegisterConstraint.FOUR_BIT)
-        alternatePost.insertHook(index = alternateSetting.nextIndex, excludedRegisters = nativeArguments + alternateSetting.register,
-            relocateBranchTargets = false) {
-            val work = alternateSetting.register
-            val media = scratchRegister(RegisterLimit.FOUR_BIT)
-            invokeStatic(methodReference("$DEVICE_DIAG->alternatePostMediaEntry()V"))
-            ifEqz(work, Target.Original)
-            move(media, alternateStyle, OBJECT)
-            instanceOf(work, media, CAROUSEL_STYLE)
-            ifEqz(work, Target.Original)
-            move(media, alternateMedia, OBJECT)
-            instanceOf(work, media, REGULAR_MEDIA)
-            ifEqz(work, Target.Original)
-            checkCast(media, REGULAR_MEDIA)
-            iget(work, media, fieldReference(PER_ITEM_SENSITIVE))
-            ifNez(work, Target.Original)
-            iget(media, media, nativeRegularMediaList.single())
-            invokeStatic(methodReference("$DEVICE_DIAG->alternatePostMediaInputs(Ljava/lang/Object;)V"), media)
-            invokeStatic(methodReference(GRID_GUARD), media)
-            moveResult(work, "Z")
-            ifEqz(work, Target.Original)
-            invokeStatic(methodReference("$DEVICE_DIAG->alternatePostMediaAccepted()V"))
-            sget(work, alternateGrid)
-            move(alternateStyle, work, MEDIA_STYLE)
+        if (alternateTerminals.isNotEmpty()) {
+            val alternateTerminal = requireExactlyOne("NewX alternate Post native media call", alternateTerminals)
+            val alternateCall = alternateBody[alternateTerminal] as Instruction3rc
+            val alternateRef = alternateCall.getReference<MethodReference>() ?: throw PatchException("Missing alternate Post media reference")
+            fun alternateArg(type: String) = alternateCall.startRegister + alternateRef.parameterTypes
+                .map(CharSequence::toString).takeWhile { it != type }.fold(0) { words, parameter ->
+                    words + if (parameter == "J" || parameter == "D") 2 else 1
+                }
+            val alternateMedia = alternateArg(MEDIA_STATE)
+            val alternateStyle = alternateArg(MEDIA_STYLE)
+            val alternateMediaLoad = requireExactlyOne("NewX alternate Post state media load", alternateBody.indices.filter { i ->
+                val ref = alternateBody[i].getReference<FieldReference>()
+                i < alternateTerminal && alternateBody[i].opcode == Opcode.IGET_OBJECT &&
+                    ref?.definingClass == POST_STATE && ref.type == MEDIA_STATE
+            })
+            val alternateOrigin = (alternateBody[alternateMediaLoad] as TwoRegisterInstruction).registerA
+            if (!alternatePost.provesValueFromInstruction(alternateMediaLoad, alternateOrigin, alternateTerminal, alternateMedia)) {
+                throw PatchException("NewX alternate renderer no longer passes Post state media to the native call")
+            }
+            val alternateGrid = requireExactlyOne("NewX alternate Post native grid style", alternateBody.mapNotNull { instruction ->
+                instruction.getReference<FieldReference>()?.takeIf { instruction.isNativeGrid(NATIVE_GRID) }
+            }.distinctBy { it.toString() })
+            val nativeArguments = (alternateCall.startRegister until alternateCall.startRegister + alternateCall.registerCount).toList()
+            val alternateSetting = showPhotoMosaic.injectRead(method = alternatePost, index = alternateTerminal,
+                excludedRegisters = nativeArguments, registerConstraint = SettingReadRegisterConstraint.FOUR_BIT)
+            alternatePost.insertHook(index = alternateSetting.nextIndex, excludedRegisters = nativeArguments + alternateSetting.register,
+                relocateBranchTargets = false) {
+                val work = alternateSetting.register
+                val media = scratchRegister(RegisterLimit.FOUR_BIT)
+                invokeStatic(methodReference("$DEVICE_DIAG->alternatePostMediaEntry()V"))
+                ifEqz(work, Target.Original)
+                move(media, alternateStyle, OBJECT)
+                instanceOf(work, media, CAROUSEL_STYLE)
+                ifEqz(work, Target.Original)
+                move(media, alternateMedia, OBJECT)
+                instanceOf(work, media, REGULAR_MEDIA)
+                ifEqz(work, Target.Original)
+                checkCast(media, REGULAR_MEDIA)
+                iget(work, media, fieldReference(PER_ITEM_SENSITIVE))
+                ifNez(work, Target.Original)
+                iget(media, media, nativeRegularMediaList.single())
+                invokeStatic(methodReference("$DEVICE_DIAG->alternatePostMediaInputs(Ljava/lang/Object;)V"), media)
+                invokeStatic(methodReference(GRID_GUARD), media)
+                moveResult(work, "Z")
+                ifEqz(work, Target.Original)
+                invokeStatic(methodReference("$DEVICE_DIAG->alternatePostMediaAccepted()V"))
+                sget(work, alternateGrid)
+                move(alternateStyle, work, MEDIA_STYLE)
+            }
+        } else {
+            // Older builds hand the style to a composition-local content lambda instead. Change it
+            // inside the carousel arm only, before it joins the other styles.
+            val carousel = requireExactlyOne("NewX alternate Post carousel style", alternateBody.indices.filter { i ->
+                val ref = alternateBody[i].getReference<MethodReference>()
+                alternateBody[i] is Instruction3rc && ref?.definingClass == CAROUSEL_STYLE && ref.name == "<init>"
+            })
+            val style = (alternateBody[carousel] as Instruction3rc).startRegister
+            val site = carousel + 1
+            val move = alternateBody[site] as? TwoRegisterInstruction
+            if (move?.opcode != Opcode.MOVE_OBJECT_FROM16 || move.registerB != style) {
+                throw PatchException("NewX alternate carousel style join changed")
+            }
+            val joined = move.registerA
+            val consumed = alternateBody.indices.any { i ->
+                val call = alternateBody[i] as? Instruction3rc
+                i > site && call?.opcode == Opcode.INVOKE_DIRECT_RANGE &&
+                    joined in call.startRegister until call.startRegister + call.registerCount &&
+                    alternatePost.provesValueFromInstructionOnSourcePaths(site, joined, i, joined)
+            }
+            if (!consumed) throw PatchException("NewX alternate carousel style is no longer captured")
+            val load = requireExactlyOne("NewX alternate Post state media load", alternateBody.indices.filter { i ->
+                val ref = alternateBody[i].getReference<FieldReference>()
+                i < carousel && alternateBody[i].opcode == Opcode.IGET_OBJECT &&
+                    ref?.definingClass == POST_STATE && ref.type == MEDIA_STATE
+            })
+            val mediaRegister2 = (alternateBody[load] as TwoRegisterInstruction).registerA
+            if (!alternatePost.provesValueFromInstruction(load, mediaRegister2, site, mediaRegister2)) {
+                throw PatchException("NewX alternate carousel arm no longer holds the Post state media")
+            }
+            val keepAlternate = listOf(style, mediaRegister2)
+            val alternateSetting = showPhotoMosaic.injectRead(method = alternatePost, index = site,
+                excludedRegisters = keepAlternate, registerConstraint = SettingReadRegisterConstraint.FOUR_BIT)
+            alternatePost.insertHook(index = alternateSetting.nextIndex,
+                excludedRegisters = keepAlternate + alternateSetting.register, relocateBranchTargets = false) {
+                val work = alternateSetting.register
+                val media = scratchRegister(RegisterLimit.FOUR_BIT)
+                invokeStatic(methodReference("$DEVICE_DIAG->alternatePostMediaEntry()V"))
+                ifEqz(work, Target.Original)
+                move(media, mediaRegister2, OBJECT)
+                instanceOf(work, media, REGULAR_MEDIA)
+                ifEqz(work, Target.Original)
+                checkCast(media, REGULAR_MEDIA)
+                iget(work, media, fieldReference(PER_ITEM_SENSITIVE))
+                ifNez(work, Target.Original)
+                iget(media, media, nativeRegularMediaList.single())
+                invokeStatic(methodReference("$DEVICE_DIAG->alternatePostMediaInputs(Ljava/lang/Object;)V"), media)
+                invokeStatic(methodReference(GRID_GUARD), media)
+                moveResult(work, "Z")
+                ifEqz(work, Target.Original)
+                invokeStatic(methodReference("$DEVICE_DIAG->alternatePostMediaAccepted()V"))
+                sget(work, nativeGrid)
+                move(style, work, MEDIA_STYLE)
+            }
         }
 
         detail.insertHook(index = 0, relocateBranchTargets = false) {
