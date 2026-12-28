@@ -15,8 +15,13 @@ public final class CompactGlassSize {
         static final boolean ENABLED = SettingsRegistry.getBooleanOrDefault(SETTING, false);
     }
 
+    /** True when the bar is drawn compact, so art placed inside it must be the small size. */
+    public static boolean enabled() {
+        return SettingsRegistry.isLoaded() && Choice.ENABLED;
+    }
+
     public static float dp(float stock) {
-        if (!SettingsRegistry.isLoaded() || !Choice.ENABLED) return stock;
+        if (!enabled()) return stock;
         return compact(stock);
     }
 
