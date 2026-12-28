@@ -333,7 +333,7 @@ public final class ClassicComposeBar {
         @Override public Object invoke(Object proxy, Method method, Object[] args) {
             String name = method.getName();
             String[] host = hostNames().split("\\|");
-            if (args == null && host.length == 12) {
+            if (args == null && host.length == 15) {
                 if (name.equals(host[0])) { mount(); return null; } // stock Compose onRemembered
                 if (name.equals(host[1])) { unmount(); return null; } // stock Compose onForgotten
                 if (name.equals(host[2])) return null; // stock Compose onAbandoned, was never mounted
@@ -529,16 +529,16 @@ public final class ClassicComposeBar {
         Access(Class<?> composer) throws ReflectiveOperationException {
             ClassLoader l = composer.getClassLoader();
             String[] host = hostNames().split("\\|");
-            if (host.length != 12) throw new NoSuchMethodException("Compose names were not patched in");
+            if (host.length != 15) throw new NoSuchMethodException("Compose names were not patched in");
             observer = Class.forName(host[7], false, l);
             observer.getMethod(host[0]); observer.getMethod(host[1]); observer.getMethod(host[2]);
-            start = composer.getMethod("n0", int.class);
-            end = composer.getMethod("u", boolean.class);
+            start = composer.getMethod(host[12], int.class);
+            end = composer.getMethod(host[13], boolean.class);
             get = composer.getMethod(host[8]);
             update = composer.getMethod(host[9], Object.class);
             Method local = null;
             for (Method method : composer.getMethods()) {
-                if ("m".equals(method.getName()) && method.getParameterTypes().length == 1
+                if (host[14].equals(method.getName()) && method.getParameterTypes().length == 1
                         && method.getParameterTypes()[0].getName().startsWith("androidx.compose.runtime.")) {
                     local = method;
                 }

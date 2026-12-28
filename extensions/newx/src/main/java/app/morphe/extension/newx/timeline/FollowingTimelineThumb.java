@@ -501,20 +501,21 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
 
     /**
      * "isAttached|measured row class|observer class|remembered|forgotten|abandoned|read|write|
-     * bounds left|top|right|bottom",
+     * bounds left|top|right|bottom|
+     * start group|end group|CompositionLocal read",
      * set by the patch because X renames them per build.
      */
     private static String hostNames() {
-        return "K|androidx.compose.foundation.lazy.y|androidx.compose.runtime.y2|f|g|c|Y|y0|a|b|c|d";
+        return "K|androidx.compose.foundation.lazy.y|androidx.compose.runtime.y2|f|g|c|Y|y0|a|b|c|d|n0|u|m";
     }
 
     /** CompositionLocal reads; the local's base class is renamed per build. */
     private static Method contextRead(Class<?> composer, Object local) throws NoSuchMethodException {
         for (Method method : composer.getMethods()) {
-            if (method.getName().equals("m") && method.getParameterTypes().length == 1
+            if (method.getName().equals(hostNames().split("\\|")[14]) && method.getParameterTypes().length == 1
                     && method.getParameterTypes()[0].isInstance(local)) return method;
         }
-        throw new NoSuchMethodException("Composer.m");
+        throw new NoSuchMethodException("Composer CompositionLocal read");
     }
 
     private static final class HeaderAccess {
@@ -1058,8 +1059,8 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
             String[] names = hostNames().split("\\|");
             observer = Class.forName(names[2], false, loader);
             observer.getMethod(names[3]); observer.getMethod(names[4]); observer.getMethod(names[5]);
-            start = composer.getMethod("n0", int.class);
-            end = composer.getMethod("u", boolean.class);
+            start = composer.getMethod(names[12], int.class);
+            end = composer.getMethod(names[13], boolean.class);
             get = composer.getMethod(names[6]);
             update = composer.getMethod(names[7], Object.class);
             viewLocal = Class.forName("androidx.compose.ui.platform.AndroidCompositionLocals_androidKt", false, loader).getField("f").get(null);

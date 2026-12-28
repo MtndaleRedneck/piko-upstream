@@ -86,6 +86,9 @@ internal data class RememberContract(
     val abandoned: String,
     val read: String,
     val write: String,
+    val startGroup: String,
+    val endGroup: String,
+    val consume: String,
 )
 
 private const val RUNTIME = "Landroidx/compose/runtime/"
@@ -134,14 +137,39 @@ internal fun resolveRememberContract(): RememberContract {
             }
         }
     }
-    // Group start and end can't be told apart from their siblings by shape, so only prove them.
-    requireHostMembers(requireExactlyOne("Compose composer implementation", composers.toList()), "n0(I):V", "u(Z):V")
+    val composer = composerImplementation(requireExactlyOne("Compose composer implementation", composers.toList()))
+    val publicMethods = composer.methods.filter { AccessFlags.PUBLIC.isSet(it.accessFlags) }
+    fun Method.takes(vararg types: String) = parameterTypes.map(CharSequence::toString) == types.toList()
+    // startReplaceGroup is the group start that itself checks no node is expected. Its siblings
+    // delegate that check or don't make it.
+    val startGroup = requireExactlyOne("Compose replace group start", publicMethods.filter { method ->
+        method.returnType == "V" && method.takes("I") && method.instructionList().any {
+            it.getReference<StringReference>()?.string == "A call to createNode(), emitNode() or useNode() expected"
+        }
+    }).name
+    val endGroup = requireExactlyOne("Compose group end", publicMethods.filter {
+        it.returnType == "V" && it.takes("Z")
+    }).name
+    val consume = requireExactlyOne("Compose CompositionLocal read", publicMethods.filter { method ->
+        method.returnType == "Ljava/lang/Object;" && method.parameterTypes.size == 1 &&
+            method.parameterTypes.single().startsWith(RUNTIME)
+    }).name
     return RememberContract(
         observer.type.removeSurrounding("L", ";").replace('/', '.'),
         remembered, forgotten, abandoned,
         requireExactlyOne("Compose remembered value read", reads.toList()),
         requireExactlyOne("Compose remembered value write", writes.toList()),
+        startGroup, endGroup, consume,
     )
+}
+
+/** [type] itself, or its one implementation when calls name the Composer interface. */
+private fun composerImplementation(type: String): ClassDef {
+    val owner = classDefByOrNull(type) ?: throw PatchException("Compose composer missing")
+    if (!AccessFlags.INTERFACE.isSet(owner.accessFlags)) return owner
+    val implementations = mutableListOf<ClassDef>()
+    classDefForEach { if (type in it.interfaces) implementations += it }
+    return requireExactlyOne("Compose composer implementation", implementations)
 }
 
 private fun Method.calls() = instructionList().mapNotNull { it.getReference<MethodReference>() }

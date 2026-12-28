@@ -267,7 +267,8 @@ private fun registerBridgeNames(batch: DetachedNewXMethodBatch, data: String, fa
         factory.definingClass.dotted(), factory.name, data.dotted(), fabContent.dotted(),
         remember.observer, remember.read, remember.write,
         onlyField("NewX tab badge count", data) { it == "I" },
-        onlyField("NewX compose button kind", fabContent) { isEnumType(it) }).joinToString("|")
+        onlyField("NewX compose button kind", fabContent) { isEnumType(it) },
+        remember.startGroup, remember.endGroup, remember.consume).joinToString("|")
     for ((type, method, value) in listOf(
         Triple(BRIDGE, "hostNames", names),
         Triple("Lapp/morphe/extension/newx/misc/FullGlassComposePaint;", "sizeName", size),
