@@ -1,5 +1,7 @@
 package app.crimera.patches.newx.timeline
 
+import com.android.tools.smali.dexlib2.iface.instruction.OffsetInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import app.crimera.bytecode.RegisterLimit
@@ -313,6 +315,49 @@ private fun registerDensityConversion(batch: DetachedNewXMethodBatch) {
 }
 
 /**
+ * The fields of [owner] that its (int) constructor fills with an object built from that int,
+ * following the value through conversion, boxing and the call that wraps it. Every other register
+ * write drops the trail, and a constructor with branches is refused.
+ */
+private fun fieldsBuiltFromIndex(owner: String, constructor: Method): List<FieldReference> {
+    val implementation = constructor.implementation ?: throw PatchException("NewX glass selection start moved")
+    val body = implementation.instructions.toList()
+    if (body.any { it is OffsetInstruction }) throw PatchException("NewX glass selection start branches")
+    val derived = mutableSetOf(implementation.registerCount - 1)
+    var result: String? = null // type of the pending call result, when it carries the index
+    val built = mutableListOf<FieldReference>()
+    for (instruction in body) {
+        val call = instruction.getReference<MethodReference>()
+        if (call != null) {
+            val carries = instruction.registersUsed.any { it in derived }
+            result = null
+            if (carries && call.name == "<init>") derived += instruction.registersUsed.first()
+            else if (carries) result = call.returnType
+            continue
+        }
+        val opcode = instruction.opcode
+        if (opcode == Opcode.IPUT_OBJECT) {
+            val store = instruction as TwoRegisterInstruction
+            val field = instruction.getReference<FieldReference>()!!
+            if (field.definingClass == owner && store.registerA in derived) built += field
+        }
+        if (opcode.setsRegister()) {
+            val target = (instruction as OneRegisterInstruction).registerA
+            val carries = when (opcode) {
+                Opcode.MOVE_RESULT_OBJECT, Opcode.MOVE_RESULT -> result != null
+                Opcode.INT_TO_FLOAT, Opcode.MOVE, Opcode.MOVE_OBJECT, Opcode.MOVE_FROM16,
+                Opcode.MOVE_OBJECT_FROM16, -> (instruction as TwoRegisterInstruction).registerB in derived
+                else -> false
+            }
+            if (carries) derived += target else derived -= target
+            if (opcode.setsWideRegister()) derived -= target + 1
+        }
+        result = null
+    }
+    return built.distinctBy { it.toString() }
+}
+
+/**
  * The fields the highlight reads, each picked by what X's own code does with it, as
  * "selection animation|its value getter|count|padding|extra|positions|widths".
  */
@@ -325,7 +370,7 @@ private fun indicatorNames(geometry: String, selection: String, draw: List<Instr
             it.returnType == returns && it.parameterTypes.map(CharSequence::toString) == parameters
         })
         return requireExactlyOne("NewX glass geometry $label", method.implementation!!.instructions
-            .mapNotNull { it.getReference<com.android.tools.smali.dexlib2.iface.reference.FieldReference>() }
+            .mapNotNull { it.getReference<FieldReference>() }
             .filter { it.definingClass == geometry && it.type == type }.map { it.name }.distinct())
     }
     // Interpolating between items reads the item count; an item's offset adds the padding to its position.
@@ -338,14 +383,10 @@ private fun indicatorNames(geometry: String, selection: String, draw: List<Instr
     // The selected position is the animation the constructor starts from the initial index.
     val constructor = requireExactlyOne("NewX glass selection constructor", classDefBy(selection).methods.filter {
         it.name == "<init>" && it.parameterTypes.map(CharSequence::toString) == listOf("I")
-    }).implementation!!.instructions.toList()
-    val fromIndex = constructor.indexOfFirst { it.opcode == Opcode.INT_TO_FLOAT }
-    if (fromIndex < 0) throw PatchException("NewX glass selection start moved")
-    val animation = constructor.drop(fromIndex).firstOrNull { it.opcode == Opcode.IPUT_OBJECT }
-        ?.getReference<com.android.tools.smali.dexlib2.iface.reference.FieldReference>()
-        ?: throw PatchException("NewX glass selection animation moved")
+    })
+    val animation = requireExactlyOne("NewX glass selection animation", fieldsBuiltFromIndex(selection, constructor))
     val getter = requireExactlyOne("NewX glass selection value read", draw.indices.mapNotNull { i ->
-        val read = draw[i].getReference<com.android.tools.smali.dexlib2.iface.reference.FieldReference>()
+        val read = draw[i].getReference<FieldReference>()
         if (read?.toString() != animation.toString()) return@mapNotNull null
         draw.getOrNull(i + 1)?.getReference<MethodReference>()?.takeIf {
             it.definingClass == animation.type && it.parameterTypes.isEmpty() && it.returnType == "Ljava/lang/Object;"
@@ -381,7 +422,7 @@ private fun installGlassIndicatorPaint(batch: DetachedNewXMethodBatch) {
         val call = body[i]
         call.getReference<MethodReference>()?.toString() == "Ljava/lang/Math;->min(FF)F" &&
             body.subList(maxOf(0, i - 3), i).any {
-                it.getReference<com.android.tools.smali.dexlib2.iface.reference.FieldReference>()?.toString() == "$geometry->i:I"
+                it.getReference<FieldReference>()?.toString() == "$geometry->i:I"
             }
     })
     val frame = body.take(pivot).takeLast(135)

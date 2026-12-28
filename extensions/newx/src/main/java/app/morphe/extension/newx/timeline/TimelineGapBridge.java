@@ -370,7 +370,10 @@ public final class TimelineGapBridge {
             Method consumer = null;
             for (Method method : composerType.getMethods()) {
                 if (method.getName().equals(Names.LOCAL_READ) && method.getParameterTypes().length == 1
-                        && method.getParameterTypes()[0].isInstance(viewLocal)) consumer = method;
+                        && method.getParameterTypes()[0].isInstance(viewLocal)) {
+                    if (consumer != null) throw new NoSuchMethodException("Composer CompositionLocal read is ambiguous");
+                    consumer = method;
+                }
             }
             if (consumer == null) throw new NoSuchMethodException("Composer CompositionLocal read");
             consume = consumer;
@@ -433,7 +436,7 @@ public final class TimelineGapBridge {
                 field.setAccessible(true);
                 Object value = field.get(callback);
                 if (value == null || !named(value, Names.PRESENTER)) continue;
-                if (presenter != null) return null; // two presenters captured: don't guess
+                if (presenter != null && presenter != value) return null; // two presenters captured: don't guess
                 presenter = value;
             }
             return presenter;

@@ -540,6 +540,7 @@ public final class ClassicComposeBar {
             for (Method method : composer.getMethods()) {
                 if (host[14].equals(method.getName()) && method.getParameterTypes().length == 1
                         && method.getParameterTypes()[0].getName().startsWith("androidx.compose.runtime.")) {
+                    if (local != null) throw new NoSuchMethodException("Composer CompositionLocal read is ambiguous");
                     local = method;
                 }
             }

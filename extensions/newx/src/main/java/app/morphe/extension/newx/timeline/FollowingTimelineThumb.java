@@ -511,11 +511,16 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
 
     /** CompositionLocal reads; the local's base class is renamed per build. */
     private static Method contextRead(Class<?> composer, Object local) throws NoSuchMethodException {
+        Method read = null;
         for (Method method : composer.getMethods()) {
             if (method.getName().equals(hostNames().split("\\|")[14]) && method.getParameterTypes().length == 1
-                    && method.getParameterTypes()[0].isInstance(local)) return method;
+                    && method.getParameterTypes()[0].isInstance(local)) {
+                if (read != null) throw new NoSuchMethodException("Composer CompositionLocal read is ambiguous");
+                read = method;
+            }
         }
-        throw new NoSuchMethodException("Composer CompositionLocal read");
+        if (read == null) throw new NoSuchMethodException("Composer CompositionLocal read");
+        return read;
     }
 
     private static final class HeaderAccess {
