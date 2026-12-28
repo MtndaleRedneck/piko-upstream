@@ -55,6 +55,8 @@ data class AggregateRegistryRead(
     val location: String,
 )
 
+private val VERSION_SPLIT_THEME_IDS = setOf("newx.theme.dark_style", "newx.theme.dynamic_like")
+
 internal object SettingsAggregateValidator {
     fun validate(
         catalogs: List<AggregateCatalog>,
@@ -64,6 +66,7 @@ internal object SettingsAggregateValidator {
         require(catalogs.isNotEmpty()) { "No NewX settings contributions were discovered" }
 
         val errors = mutableListOf<String>()
+        val sharedThemeIds = mutableSetOf<String>()
         val settings = linkedMapOf<String, AggregateSetting>()
         val groups = linkedMapOf<String, AggregateGroup>()
 
@@ -88,7 +91,12 @@ internal object SettingsAggregateValidator {
                     is AggregateGroupNode -> visitGroup(node.group)
                     is AggregateSettingNode -> {
                         val setting = node.setting
-                        if (settings.putIfAbsent(setting.id, setting) != null) {
+                        val previous = settings.putIfAbsent(setting.id, setting)
+                        // The two theme patches target different app versions, so only one is ever
+                        // applied, and they share these IDs to keep the saved choice.
+                        val versionSplit = setting.id in VERSION_SPLIT_THEME_IDS &&
+                            previous?.type == setting.type && sharedThemeIds.add(setting.id)
+                        if (previous != null && !versionSplit) {
                             errors += "Duplicate NewX setting ID across contributions: ${setting.id}"
                         }
                         if (setting.id in groups) {
