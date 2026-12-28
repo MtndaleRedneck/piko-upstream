@@ -66,13 +66,18 @@ public final class DrawerSwipeGuard {
      * drawer's Closed state (first constant of its value enum) is filtered.
      */
     public static float filterClassic(Object current, float value) {
-        if (!(current instanceof Enum<?> e)
-                || !"androidx.compose.material3.p4".equals(e.getDeclaringClass().getName())) return value;
+        // X renames Material's DrawerValue per build but keeps its constant names.
+        if (!(current instanceof Enum<?> e) || !isDrawerValue(e)) return value;
         if (e.ordinal() != 0) {
             sawOpen();
             return value;
         }
         return value > 0f && blocked() ? 0f : value;
+    }
+
+    private static boolean isDrawerValue(Enum<?> value) {
+        return value.getDeclaringClass().getName().startsWith("androidx.compose.material3.")
+                && ("Closed".equals(value.name()) || "Open".equals(value.name()));
     }
 
     private static void sawOpen() {

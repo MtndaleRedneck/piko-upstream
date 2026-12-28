@@ -19,12 +19,21 @@ import app.morphe.patcher.patch.ApkFileType
 import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.patch
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.Method
+import com.android.tools.smali.dexlib2.iface.ClassDef
+import com.android.tools.smali.dexlib2.Opcode
+import app.morphe.patcher.util.registersUsed
+import app.morphe.patcher.util.getReference
+import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.classDefForEach
 
 private const val GUARD = "Lapp/morphe/extension/newx/navigation/DrawerSwipeGuard;"
-private const val UNDERLAY_STATE = "Lcom/x/ui/common/drawer/p;"
+private const val DRAWER_PACKAGE = "Lcom/x/ui/common/drawer/"
 private const val DRAGGABLE_STATE = "Landroidx/compose/foundation/gestures/d0;"
 private const val DRAGGABLE_NODE = "Landroidx/compose/foundation/gestures/x;"
-private const val VALUE_STATE = "Landroidx/compose/runtime/a2;"
 private const val CONTINUATION = "Lkotlin/coroutines/jvm/internal/ContinuationImpl;"
 
 @Suppress("unused")
@@ -37,7 +46,7 @@ val drawerSwipeGuardPatch = patch(
     unsupportedOnMount(default = true)
     compatibleWith(Compatibility(
         name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM, appIconColor = 0x000000,
-        targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 32)),
+        targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 32), AppTarget(version = "12.54.3-prod.01", minSdk = 32)),
     ))
     newXToggle(
         id = "newx.navigation.block_diagonal_drawer_swipes", category = Categories.NAVIGATION,
@@ -51,10 +60,45 @@ val drawerSwipeGuardPatch = patch(
             ).scopedMatchAll())
 
         val application = match("NewX application start", "Lcom/x/android/XApplication;", "onCreate", "V")
-        val settle = match("newer side menu settle", UNDERLAY_STATE, "a", "V", "F")
-        val drag = match("newer side menu drag", UNDERLAY_STATE, "b", "V", "F")
-        val fling = match("newer side menu fling", UNDERLAY_STATE, "q", "Ljava/lang/Object;",
-            "F", "Lcom/x/ui/common/drawer/j;", CONTINUATION)
+
+        // R8 renames the newer menu's state class and its methods, so resolve them by shape.
+        fun Method.types() = parameterTypes.map(CharSequence::toString)
+        fun Method.body() = implementation?.instructions?.toList().orEmpty()
+        fun Method.isFling() = returnType == "Ljava/lang/Object;" && types().let {
+            it.size == 3 && it[0] == "F" && it[1].startsWith(DRAWER_PACKAGE) && it[2] == CONTINUATION
+        }
+        val menus = mutableListOf<ClassDef>()
+        classDefForEach { if (it.type.startsWith(DRAWER_PACKAGE) && it.methods.any { method -> method.isFling() }) menus += it }
+        val menu = requireExactlyOne("newer side menu state", menus)
+        val drags = menu.methods.filter { it.returnType == "V" && it.types() == listOf("F") }
+        if (drags.size != 2) throw PatchException("Newer side menu drag methods changed")
+        val settleMethod = requireExactlyOne("newer side menu settle", drags.filter { method ->
+            method.body().any { it.getReference<FieldReference>()?.name == "Closed" }
+        })
+        val dragMethod = requireExactlyOne("newer side menu drag", drags.filter { it.name != settleMethod.name })
+        // The drag writes the open progress through the float state's setter.
+        val dragBody = dragMethod.body()
+        val progressState = requireExactlyOne("newer side menu open progress", dragBody.mapNotNull { instruction ->
+            val write = instruction.getReference<MethodReference>()?.takeIf {
+                it.definingClass.startsWith("Landroidx/compose/runtime/") && it.returnType == "V" &&
+                    it.parameterTypes.map(CharSequence::toString) == listOf("F")
+            } ?: return@mapNotNull null
+            val register = instruction.registersUsed.first()
+            dragBody.lastOrNull {
+                it.opcode == Opcode.IGET_OBJECT && (it as TwoRegisterInstruction).registerA == register &&
+                    it.getReference<FieldReference>()?.type == write.definingClass
+            }?.getReference<FieldReference>()
+        }.distinctBy { it.toString() })
+        val progressRead = requireExactlyOne("newer side menu progress getter", dragBody.mapNotNull { instruction ->
+            instruction.getReference<MethodReference>()?.takeIf {
+                it.definingClass == progressState.type && it.returnType == "F" && it.parameterTypes.isEmpty()
+            }
+        }.distinctBy { it.toString() })
+        val settle = match("newer side menu settle", menu.type, settleMethod.name, "V", "F")
+        val drag = match("newer side menu drag", menu.type, dragMethod.name, "V", "F")
+        val flingMethod = requireExactlyOne("newer side menu fling", menu.methods.filter { it.isFling() })
+        val fling = match("newer side menu fling", menu.type, flingMethod.name, "Ljava/lang/Object;",
+            *flingMethod.types().toTypedArray())
         val delta = match("classic side menu drag", DRAGGABLE_STATE, "f", "F", "F")
         val release = match("classic side menu release", DRAGGABLE_NODE, "Y1", "Ljava/lang/Object;", "F", CONTINUATION)
 
@@ -62,10 +106,10 @@ val drawerSwipeGuardPatch = patch(
         batch.draft(application.classDef, application.method).addInstructions(
             0, "invoke-static/range {p0 .. p0}, $GUARD->install(Landroid/app/Application;)V",
         )
-        // k is the newer menu's open progress, 0 when closed.
+        // The newer menu's open progress, 0 when closed.
         val progress = """
-            iget-object v0, p0, $UNDERLAY_STATE->k:Landroidx/compose/runtime/w1;
-            invoke-virtual {v0}, Landroidx/compose/runtime/w1;->j()F
+            iget-object v0, p0, $progressState
+            invoke-virtual {v0}, $progressRead
             move-result v0
         """
         listOf(settle, drag).forEach {
@@ -79,17 +123,19 @@ val drawerSwipeGuardPatch = patch(
             move-result p1
         """)
         // The classic menu is a material drawer on the shared anchored-draggable state.
+        val valueState = requireExactlyOne("classic side menu settled value",
+            delta.classDef.fields.filter { it.name == "g" }).type
         batch.draft(delta.classDef, delta.method).addInstructions(0, """
-            iget-object v0, p0, $DRAGGABLE_STATE->g:$VALUE_STATE
-            invoke-virtual {v0}, $VALUE_STATE->getValue()Ljava/lang/Object;
+            iget-object v0, p0, $DRAGGABLE_STATE->g:$valueState
+            invoke-virtual {v0}, $valueState->getValue()Ljava/lang/Object;
             move-result-object v0
             invoke-static {v0, p1}, $GUARD->filterClassic(Ljava/lang/Object;F)F
             move-result p1
         """)
         batch.draft(release.classDef, release.method).addInstructions(0, """
             iget-object v0, p0, $DRAGGABLE_NODE->L:$DRAGGABLE_STATE
-            iget-object v0, v0, $DRAGGABLE_STATE->g:$VALUE_STATE
-            invoke-virtual {v0}, $VALUE_STATE->getValue()Ljava/lang/Object;
+            iget-object v0, v0, $DRAGGABLE_STATE->g:$valueState
+            invoke-virtual {v0}, $valueState->getValue()Ljava/lang/Object;
             move-result-object v0
             invoke-static {v0, p1}, $GUARD->filterClassic(Ljava/lang/Object;F)F
             move-result p1

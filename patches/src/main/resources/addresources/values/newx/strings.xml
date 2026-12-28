@@ -11,6 +11,8 @@
     <string name="piko_newx_disable_bottom_home_retap_summary">Tapping the selected Home tab no longer scrolls to the top. The top X logo still works.</string>
     <string name="piko_newx_auto_open_post_gaps_title">Automatically open Show more posts</string>
     <string name="piko_newx_auto_open_post_gaps_summary">Load hidden posts as their button comes into view on Home. Uses additional X requests, at most six per minute.</string>
+    <string name="piko_newx_block_diagonal_drawer_swipes_title">Ignore diagonal side menu swipes</string>
+    <string name="piko_newx_block_diagonal_drawer_swipes_summary">Only a nearly flat swipe or your profile picture opens the side menu</string>
     <string name="piko_newx_force_glass_navigation_title">Glass bottom bar toggle</string>
     <string name="piko_newx_force_glass_navigation_summary">On uses glass navigation. Off uses regular navigation. Restart X to switch.</string>
     <string name="piko_newx_reverse_bar_auto_hide_title">Reverse bar auto-hide</string>
