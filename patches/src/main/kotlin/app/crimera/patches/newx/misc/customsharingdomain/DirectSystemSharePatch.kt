@@ -124,7 +124,9 @@ val newXDirectSystemSharePatch = patch(
 ) {
     unsupportedOnMount(default = true)
     compatibleWith(COMPATIBILITY_NEW_X.excluding(
-        *COMPATIBILITY_NEW_X.targets.map { it.version }.filter { it != "12.53.0-prod.01" && it != "12.54.3-prod.01" }.toTypedArray(),
+        *COMPATIBILITY_NEW_X.targets.map { it.version }.filter {
+            it !in setOf("12.48.1-prod.01", "12.49.0-prod.01", "12.50.0-prod.01", "12.53.0-prod.01", "12.54.3-prod.01")
+        }.toTypedArray(),
     ))
     category("Experimental")
     val setting = newXToggle(
@@ -145,7 +147,7 @@ val newXDirectSystemSharePatch = patch(
         mutableClassDefBy(owner).editDetachedMethod(method) { draft ->
             draft.insertHook(
                 plan.index,
-                excludedRegisters = listOf(plan.presenter, plan.post, plan.scribe),
+                excludedRegisters = listOf(plan.post, plan.scribe),
                 relocateBranchTargets = false,
             ) {
                 val launcher = scratchRegister(RegisterLimit.FOUR_BIT)
@@ -155,7 +157,9 @@ val newXDirectSystemSharePatch = patch(
                 invokeStatic(methodReference("$SETTINGS_REGISTRY_DESCRIPTOR->getBooleanOrDefault(Ljava/lang/String;)Z"), launcher)
                 moveResult(launcher, "Z")
                 ifEqz(launcher, Target.Original)
-                iget(launcher, plan.presenter, fieldReference(types.sharerField))
+                // The presenter's own register may be reused by here (12.48.x), so read the parameter.
+                move(launcher, method.p0Register, types.presenter)
+                iget(launcher, launcher, fieldReference(types.sharerField))
                 instanceOf(meta, launcher, types.sharer)
                 ifEqz(meta, Target.Original)
                 checkCast(launcher, types.sharer)
@@ -169,7 +173,7 @@ val newXDirectSystemSharePatch = patch(
     }
 }
 
-private data class DirectSharePlan(val index: Int, val presenter: Int, val post: Int, val scribe: Int)
+private data class DirectSharePlan(val index: Int, val post: Int, val scribe: Int)
 
 /** Resolve the complete native route before opening the edit. No selection or compatibility broadening. */
 private fun resolveDirectSharePlan(method: MutableMethod, owner: ClassDef): DirectSharePlan {
@@ -190,11 +194,7 @@ private fun resolveDirectSharePlan(method: MutableMethod, owner: ClassDef): Dire
                 check.returnType.startsWith("Lcom/x/models/limitedactions/")
         } == true
     })
-    val original = body[post + 1] as? TwoRegisterInstruction
     if (!(gate < menuStart && post < menu && menu < nativeArgs && nativeArgs < nativeShare) ||
-        original?.opcode != Opcode.IGET_OBJECT ||         original.getReference<FieldReference>()?.let {
-            it.definingClass == types.presenter && it.type == "Lkotlin/jvm/functions/Function0;"
-        } != true ||
         body[post].opcode != Opcode.INVOKE_DIRECT ||
         !sameNativeDispatchOperands(body, nativeArgs, nativeShare) ||
         method.implementation?.tryBlocks?.isEmpty() != true ||
@@ -203,13 +203,12 @@ private fun resolveDirectSharePlan(method: MutableMethod, owner: ClassDef): Dire
         throw PatchException("NewX normal post sharing branch no longer matches the verified target")
     }
     // Register allocation differs between builds; read it from the stock instructions.
-    val presenterRegister = original.registerB
     val postRegister = body[post].registersUsed.first()
     val menuRegisters = body[menu].registersUsed.toList()
     val nativeRegisters = body[nativeArgs].registersUsed.toList()
     val dispatchRegisters = body[nativeShare].registersUsed.toList()
     if (menuRegisters.size != (method.instructions[menu].getReference<MethodReference>()!!.parameterTypes.size + 1) || nativeRegisters.size != 3 || dispatchRegisters.size != 2 ||
-        !method.provesParameterValue(post + 1, presenterRegister, method.p0Register)
+        !method.provesParameterValue(post + 1, method.p0Register, method.p0Register)
     ) throw PatchException("NewX share call operands or presenter origin changed")
 
     fun proveAllocation(type: String, start: Int, constructor: Int, receiver: Int): Int {
@@ -270,7 +269,7 @@ private fun resolveDirectSharePlan(method: MutableMethod, owner: ClassDef): Dire
         !hasConstructorOnlyLauncher(owner)) {
         throw PatchException("NewX launcher is not the same constructor-initialized presenter field")
     }
-    return DirectSharePlan(post + 1, presenterRegister, postRegister, menuScribe)
+    return DirectSharePlan(post + 1, postRegister, menuScribe)
 }
 
 /** The single normal initializer stores the final field on this before any call can hand this away. */
@@ -350,9 +349,9 @@ private fun sameNativeDispatchOperands(body: List<Instruction>, constructor: Int
     val continuation = body.getOrNull(dispatch + 1) ?: return false
     return ctor.opcode == Opcode.INVOKE_DIRECT && send.opcode == Opcode.INVOKE_VIRTUAL &&
         args.size == 3 && args.distinct().size == args.size && sent.size == 2 &&
-        sent[1] == args[0] && sent[0] !in args && dispatch == constructor + 3 &&
+        sent[1] == args[0] && sent[0] != args[0] && dispatch == constructor + 3 &&
         copy.opcode in OBJECT_MOVES &&
-        copy.registerA == sent[0] && copy.registerB !in args && copy.registerA != copy.registerB &&
+        copy.registerA == sent[0] && copy.registerB != args[0] && copy.registerA != copy.registerB &&
         cast.opcode == Opcode.CHECK_CAST && cast.registersUsed.singleOrNull() == sent[0] &&
         cast.getReference<TypeReference>()?.type == types.sharer && continuation.opcode == Opcode.RETURN_VOID
 }
