@@ -1,7 +1,7 @@
 {
-  "version": "3.13.0-dev.4-ui.67",
-  "created_at": "2026-12-28T02:36:41Z",
-  "description": "Fixes the scrollbar on X 12.54.3. Also some reliability and privacy tidy-ups.",
-  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.13.0-dev.4-ui.67/patches-3.13.0-dev.4-ui.67.mpp",
-  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.13.0-dev.4-ui.67"
+  "version": "3.13.0-dev.4-ui.68",
+  "created_at": "2026-12-28T02:55:58Z",
+  "description": "Under-the-hood reliability tidy-ups.",
+  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.13.0-dev.4-ui.68/patches-3.13.0-dev.4-ui.68.mpp",
+  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.13.0-dev.4-ui.68"
 }
