@@ -320,7 +320,8 @@ val keepPlaceAtTimelineGapPatch = patch(
             onlyField("NewX row key id", key) { it == "Ljava/lang/String;" },
             onlyField("NewX row key order", key) { it == "J" },
             onlyField("NewX cursor click item", eventType) { it == cursorType },
-        ) + resolveWindowBoundsFields()
+        ) + resolveWindowBoundsFields() + resolveRememberContract().consume
+        requireHostMembers(rowClass.type, "${labelledField(rowClass.type, ", isLoadingContentForCursor=")}:Z")
         requireHostMembers("Landroidx/compose/ui/layout/n;", "t(Landroidx/compose/ui/Modifier;Lkotlin/jvm/functions/Function1;)", "g(Landroidx/compose/ui/layout/h0;Z)")
         requireHostMembers("Landroidx/compose/ui/layout/h0;", "$attached():Z")
         requireHostMembers(stateType, "h()", "a():Z", "h:F", "e")

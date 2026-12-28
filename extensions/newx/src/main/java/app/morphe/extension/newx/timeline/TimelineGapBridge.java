@@ -49,7 +49,7 @@ public final class TimelineGapBridge {
                 PRESENTER_ITEM = at(19), PRESENTER_REPO = at(20), CURSOR_ID = at(21), CURSOR_ORDER = at(22),
                 CURSOR_MODULE = at(23), CURSOR_VALUE = at(24), CURSOR_KIND = at(25), KEY_ID = at(26),
                 KEY_ORDER = at(27), EVENT_ITEM = at(28), LEFT = at(29), TOP = at(30), RIGHT = at(31),
-                BOTTOM = at(32);
+                BOTTOM = at(32), LOCAL_READ = at(33);
         private static String at(int index) { return index < ALL.length ? ALL[index] : ""; }
     }
 
@@ -369,10 +369,10 @@ public final class TimelineGapBridge {
             viewLocal = load(l, "androidx.compose.ui.platform.AndroidCompositionLocals_androidKt").getField("f").get(null);
             Method consumer = null;
             for (Method method : composerType.getMethods()) {
-                if (method.getName().equals("m") && method.getParameterTypes().length == 1
+                if (method.getName().equals(Names.LOCAL_READ) && method.getParameterTypes().length == 1
                         && method.getParameterTypes()[0].isInstance(viewLocal)) consumer = method;
             }
-            if (consumer == null) throw new NoSuchMethodException("Composer.m");
+            if (consumer == null) throw new NoSuchMethodException("Composer CompositionLocal read");
             consume = consumer;
             Class<?> content = load(l, Names.CONTENT);
             kind = content.getField(Names.KIND); timelineItems = content.getField(Names.ITEMS);
@@ -427,13 +427,16 @@ public final class TimelineGapBridge {
         // The sink is a shared synthetic lambda, so the captured presenter is found by its class.
         Object sinkPresenter(Object callback) throws ReflectiveOperationException {
             if (!sinkType.isInstance(callback)) return null;
+            Object presenter = null;
             for (Field field : sinkType.getDeclaredFields()) {
                 if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
                 field.setAccessible(true);
                 Object value = field.get(callback);
-                if (value != null && named(value, Names.PRESENTER)) return value;
+                if (value == null || !named(value, Names.PRESENTER)) continue;
+                if (presenter != null) return null; // two presenters captured: don't guess
+                presenter = value;
             }
-            return null;
+            return presenter;
         }
         static Class<?> load(ClassLoader l, String name) throws ReflectiveOperationException { return Class.forName(name, false, l); }
         Object localView(Object composer) throws ReflectiveOperationException { return consume.invoke(composer, viewLocal); }
