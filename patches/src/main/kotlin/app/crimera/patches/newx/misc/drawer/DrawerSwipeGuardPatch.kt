@@ -32,8 +32,7 @@ import app.morphe.patcher.patch.classDefForEach
 
 private const val GUARD = "Lapp/morphe/extension/newx/navigation/DrawerSwipeGuard;"
 private const val DRAWER_PACKAGE = "Lcom/x/ui/common/drawer/"
-private const val DRAGGABLE_STATE = "Landroidx/compose/foundation/gestures/d0;"
-private const val DRAGGABLE_NODE = "Landroidx/compose/foundation/gestures/x;"
+private const val GESTURES_PACKAGE = "Landroidx/compose/foundation/gestures/"
 private const val CONTINUATION = "Lkotlin/coroutines/jvm/internal/ContinuationImpl;"
 
 @Suppress("unused")
@@ -99,8 +98,35 @@ val drawerSwipeGuardPatch = patch(
         val flingMethod = requireExactlyOne("newer side menu fling", menu.methods.filter { it.isFling() })
         val fling = match("newer side menu fling", menu.type, flingMethod.name, "Ljava/lang/Object;",
             *flingMethod.types().toTypedArray())
-        val delta = match("classic side menu drag", DRAGGABLE_STATE, "f", "F", "F")
-        val release = match("classic side menu release", DRAGGABLE_NODE, "Y1", "Ljava/lang/Object;", "F", CONTINUATION)
+        // The classic menu drags Compose's anchored state. R8 renames it and its members too.
+        val gestures = mutableListOf<ClassDef>()
+        classDefForEach { if (it.type.startsWith(GESTURES_PACKAGE)) gestures += it }
+        val anchored = requireExactlyOne("classic side menu state", gestures.filter { owner ->
+            owner.methods.any { it.name == "<init>" && it.types() == listOf("Ljava/lang/Enum;", "Lkotlin/jvm/functions/Function1;") }
+        })
+        // newOffsetForDelta is the clamping (F)F; dispatchRawDelta, its sibling, calls it.
+        val offsetForDelta = requireExactlyOne("classic side menu drag", anchored.methods.filter { method ->
+            method.returnType == "F" && method.types() == listOf("F") && method.body().any {
+                it.getReference<MethodReference>()?.toString() == "Lkotlin/ranges/RangesKt;->coerceIn(FFF)F"
+            }
+        })
+        // The current value is the first state the initial value is stored into.
+        val valueField = requireExactlyOne("classic side menu state constructor", anchored.methods.filter {
+            it.name == "<init>" && it.types() == listOf("Ljava/lang/Object;")
+        }).body().firstNotNullOfOrNull { instruction ->
+            instruction.getReference<FieldReference>()?.takeIf {
+                instruction.opcode == Opcode.IPUT_OBJECT && it.definingClass == anchored.type &&
+                    it.type.startsWith("Landroidx/compose/runtime/")
+            }
+        } ?: throw PatchException("Classic side menu current value moved")
+        fun Method.isRelease() = returnType == "Ljava/lang/Object;" && types() == listOf("F", CONTINUATION)
+        val (node, nodeState) = requireExactlyOne("classic side menu node", gestures.flatMap { owner ->
+            if (owner.methods.none { it.isRelease() }) emptyList()
+            else owner.fields.filter { it.type == anchored.type }.map { owner to it }
+        })
+        val releaseMethod = requireExactlyOne("classic side menu release", node.methods.filter { it.isRelease() })
+        val delta = match("classic side menu drag", anchored.type, offsetForDelta.name, "F", "F")
+        val release = match("classic side menu release", node.type, releaseMethod.name, "Ljava/lang/Object;", "F", CONTINUATION)
 
         val batch = DetachedNewXMethodBatch()
         batch.draft(application.classDef, application.method).addInstructions(
@@ -123,23 +149,15 @@ val drawerSwipeGuardPatch = patch(
             move-result p1
         """)
         // The classic menu is a material drawer on the shared anchored-draggable state.
-        val valueState = requireExactlyOne("classic side menu settled value",
-            delta.classDef.fields.filter { it.name == "g" }).type
-        batch.draft(delta.classDef, delta.method).addInstructions(0, """
-            iget-object v0, p0, $DRAGGABLE_STATE->g:$valueState
-            invoke-virtual {v0}, $valueState->getValue()Ljava/lang/Object;
+        val valueRead = """
+            iget-object v0, v0, $valueField
+            invoke-virtual {v0}, ${valueField.type}->getValue()Ljava/lang/Object;
             move-result-object v0
             invoke-static {v0, p1}, $GUARD->filterClassic(Ljava/lang/Object;F)F
             move-result p1
-        """)
-        batch.draft(release.classDef, release.method).addInstructions(0, """
-            iget-object v0, p0, $DRAGGABLE_NODE->L:$DRAGGABLE_STATE
-            iget-object v0, v0, $DRAGGABLE_STATE->g:$valueState
-            invoke-virtual {v0}, $valueState->getValue()Ljava/lang/Object;
-            move-result-object v0
-            invoke-static {v0, p1}, $GUARD->filterClassic(Ljava/lang/Object;F)F
-            move-result p1
-        """)
+        """
+        batch.draft(delta.classDef, delta.method).addInstructions(0, "move-object/from16 v0, p0\n" + valueRead)
+        batch.draft(release.classDef, release.method).addInstructions(0, "iget-object v0, p0, $nodeState\n" + valueRead)
         batch.commit()
     }
 }
