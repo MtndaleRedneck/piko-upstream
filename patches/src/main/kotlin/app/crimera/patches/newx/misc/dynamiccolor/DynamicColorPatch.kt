@@ -179,7 +179,7 @@ private const val THEME_CHARCOAL_DESIGN = "charcoal_design"
 private const val THEME_CHARCOAL_DARKER = "charcoal_darker"
 private const val THEME_SETTING = "newx.theme.dark_style"
 private const val NATIVE_DARK_THEME_SETTING = "newx.theme.native_dark_picker"
-private const val CHARCOAL_VERIFIED_VERSION = "12.53.0-prod.01"
+private val CHARCOAL_VERIFIED_VERSIONS = setOf("12.53.0-prod.01", "12.54.3-prod.01")
 
 /** Static-sRGB surface slots in the shared Horizon constructor; foreground and media roles are omitted. */
 private val CHARCOAL_HORIZON_ROLES = mapOf(
@@ -275,7 +275,7 @@ val scheduledDarkThemesPatch = patch(
 private fun themeCompatibility(scheduled: Boolean) = Compatibility(
     name = "NewX", packageName = "com.twitter.android", apkFileType = COMPATIBILITY_NEW_X.apkFileType,
     appIconColor = COMPATIBILITY_NEW_X.appIconColor,
-    targets = COMPATIBILITY_NEW_X.targets.filter { (it.version == CHARCOAL_VERIFIED_VERSION) == scheduled },
+    targets = COMPATIBILITY_NEW_X.targets.filter { (it.version in CHARCOAL_VERIFIED_VERSIONS) == scheduled },
 )
 
 private fun PatchDefinition.configureThemePatch(scheduled: Boolean) {
@@ -313,16 +313,16 @@ private fun PatchDefinition.configureThemePatch(scheduled: Boolean) {
                         ),
                     )
                     singleChoice(
-                        id = "newx.theme.native_light_picker", strings = settingStrings("piko_newx_theme"),
-                        order = 120, defaultValue = "inherit", rebootApp = true, visible = false,
-                        options = listOf(choice("inherit", "piko_newx_theme_title"),
+                        id = "newx.theme.native_light_picker", strings = settingStrings("piko_newx_light_background"),
+                        order = 120, defaultValue = "inherit", rebootApp = true, visible = true,
+                        options = listOf(choice("inherit", "piko_newx_theme_automatic"),
                             choice(THEME_DEFAULT, "piko_newx_dark_mode_light"),
                             choice(THEME_MATERIAL, "piko_newx_theme_material_light")),
                     )
                     singleChoice(
-                        id = "newx.theme.native_accent_picker", strings = settingStrings("piko_newx_theme"),
-                        order = 130, defaultValue = "inherit", rebootApp = true, visible = false,
-                        options = listOf(choice("inherit", "piko_newx_theme_title"),
+                        id = "newx.theme.native_accent_picker", strings = settingStrings("piko_newx_accent_choice"),
+                        order = 130, defaultValue = "inherit", rebootApp = true, visible = true,
+                        options = listOf(choice("inherit", "piko_newx_theme_automatic"),
                             choice("off", "piko_newx_theme_switch_off"), choice("on", "piko_newx_theme_switch_on")),
                     )
                 }
@@ -412,7 +412,12 @@ private fun PatchDefinition.configureThemePatch(scheduled: Boolean) {
 private fun installCharcoalThemeChooser() {
     val chooser = "$EXTENSION_PACKAGE/theme/CharcoalThemeChooser;"
     SettingsRegistrationState.inject { invokeStatic(methodReference("$chooser->register()V")) }
-    installNativeDarkModeRows(chooser)
+    // 12.54 replaced X's Dark mode sheet with a System/Day/Night screen. There is no sheet to add
+    // rows to there, so the light background and accent choices stay in Piko's Appearance settings.
+    val sheet = classDefByOrNull("Lcom/x/android/theme/impl/ui/a;")?.methods?.any {
+        it.parameterTypes.firstOrNull()?.toString() == "Lcom/x/android/theme/api/d;"
+    } == true
+    if (sheet) installNativeDarkModeRows(chooser)
     // Keep legacy metadata for backups, but never display those values in the old Appearance control.
     val renderer = "Lapp/morphe/extension/crimera/settings/SettingsRenderer;"
     val item = "Lapp/morphe/extension/crimera/settings/SettingsNode\$SingleChoice;"
@@ -2277,13 +2282,20 @@ private fun patchTabTints(horizon: String) {
 }
 
 /** These two nav-only backgrounds bypass the Horizon palette and the XDS accent ramp. */
+/** True on the 12.53 layout; 12.54 moved these composables into unrelated classes. */
+private fun is1253() = classDefByOrNull("Lcom/x/ui/common/drawer/p;") != null &&
+    classDefByOrNull("Lcom/x/composer/ui/k;")?.methods?.any { it.name == "v" } == true &&
+    classDefByOrNull("Lcom/x/main/f;")?.methods?.any { it.name == "b" && it.parameterTypes.size == 4 } == true
+
 private fun patchScheduledNavBadgeTints() {
+    val old = is1253()
+    val brush = if (old) "h1" else "g1"
     val dot = requireExactlyOne("NewX nav unread dot", Fingerprint(
         definingClass = "Lcom/x/main/e0;", name = "t", returnType = "V",
         parameters = listOf(MODIFIER_DESCRIPTOR, "Landroidx/compose/runtime/Composer;", "I", "I"),
     ).scopedMatchAll()).method
     val pill = requireExactlyOne("NewX nav badge pill", Fingerprint(
-        definingClass = "Lcom/x/main/f;", name = "b", returnType = "V",
+        definingClass = if (old) "Lcom/x/main/f;" else "Lcom/x/urt/scribing/i;", name = if (old) "b" else "m", returnType = "V",
         parameters = listOf("I", "Landroidx/compose/runtime/Composer;", MODIFIER_DESCRIPTOR, "Ljava/lang/String;"),
     ).scopedMatchAll()).method
 
@@ -2297,7 +2309,7 @@ private fun patchScheduledNavBadgeTints() {
             val target = call.getReference<MethodReference>() ?: return@mapNotNull null
             val registers = call.registersUsed
             if (shape.opcode != Opcode.SGET_OBJECT || target.toString() !=
-                "Landroidx/compose/foundation/p;->j($MODIFIER_DESCRIPTOR" + "JLandroidx/compose/ui/graphics/h1;)$MODIFIER_DESCRIPTOR" ||
+                "Landroidx/compose/foundation/p;->j($MODIFIER_DESCRIPTOR" + "JLandroidx/compose/ui/graphics/$brush;)$MODIFIER_DESCRIPTOR" ||
                 registers.size != 4 || registers[1] != load.registerA || registers[2] != load.registerA + 1 ||
                 registers[3] != shape.registerA || shape.registerA in load.registerA..load.registerA + 1) return@mapNotNull null
             index to load.registerA
@@ -2337,16 +2349,20 @@ private fun patchScheduledNavBadgeTints() {
     dot.tint(dotBackground, background)
 }
 
-/** Explicit stock 12.53 chrome call sites, not a color replacement over the entire APK. */
+/** Explicit stock chrome call sites, not a color replacement over the entire APK. */
 private fun patchScheduledStockBlueAccents() {
     val composer = "Landroidx/compose/runtime/Composer;"
     val callback = "Lkotlin/jvm/functions/Function0;"
     val modifier = MODIFIER_DESCRIPTOR
     val stockBlue = 0xFF1D9BF000000000UL.toLong()
+    val old = is1253()
+    val gms = "Lcom/google/android/gms/internal/"
     val targets = mapOf(
         // Exact tint arguments to the icon renderer, not shared status or artwork colors.
-        "Lcom/x/dm/ui/chat/v1;->c($modifier$callback${composer}II)V" to listOf(stockBlue),
-        "Lcom/x/feedback/h;->c(Lcom/x/feedback/k;Z$callback$modifier${composer}I)V" to listOf(stockBlue),
+        (if (old) "Lcom/x/dm/ui/chat/v1;->c" else "${gms}mlkit_vision_text_common/tf;->b") +
+            "($modifier$callback${composer}II)V" to listOf(stockBlue),
+        (if (old) "Lcom/x/feedback/h;->c(Lcom/x/feedback/k;" else "Lcom/x/feedback/g;->c(Lcom/x/feedback/j;") +
+            "Z$callback$modifier${composer}I)V" to listOf(stockBlue),
         "Lcom/x/quickpromote/c0;->k(Lcom/x/quickpromote/m0;ZZFZFII$modifier${composer}I)V" to listOf(stockBlue),
     )
     val hook = methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->uiStockBlueAccent(J)J")
@@ -2364,7 +2380,10 @@ private fun patchScheduledStockBlueAccents() {
         loads.sortedDescending().forEach { load ->
             val register = (body[load] as? OneRegisterInstruction)?.registerA
                 ?: throw PatchException("Stock UI blue load has no destination in $descriptor")
-            if (!method.hasOnlyFallThroughInto(load + 1)) {
+            // 12.54 shares the next instruction with another icon branch. The hook goes before the
+            // branch label, so only the blue load's own fall-through runs it.
+            val sharedJoin = !old && descriptor.startsWith("Lcom/x/feedback/g;")
+            if (!sharedJoin && !method.hasOnlyFallThroughInto(load + 1)) {
                 throw PatchException("Stock UI blue load control flow moved in $descriptor")
             }
             method.insertHook(index = load + 1, relocateBranchTargets = false) {
@@ -2377,9 +2396,11 @@ private fun patchScheduledStockBlueAccents() {
 
 /** Change only the tooltip's proven fill/label pair, not a shared XDS scheme field. */
 private fun patchScheduledTooltipAccent() {
-    val owner = "Lorg/chromium/support_lib_boundary/util/b;"
+    val old = is1253()
+    val owner = if (old) "Lorg/chromium/support_lib_boundary/util/b;" else "Lcom/x/ui/common/post/g;"
+    val labelRegister = if (old) 13 else 12
     val composer = "Landroidx/compose/runtime/Composer;"
-    val descriptor = "$owner->k(Ljava/lang/String;Ljava/lang/String;Lcom/x/ui/tooltip/e;F$MODIFIER_DESCRIPTOR${composer}I)V"
+    val descriptor = "$owner->${if (old) "k" else "d"}(Ljava/lang/String;Ljava/lang/String;Lcom/x/ui/tooltip/e;F$MODIFIER_DESCRIPTOR${composer}I)V"
     val method = requireExactlyOne("Stock tooltip $descriptor", mutableClassDefBy(owner).methods.filter {
         it.toString() == descriptor
     })
@@ -2395,9 +2416,9 @@ private fun patchScheduledTooltipAccent() {
     val disposableScheme = labelLoad.registerB
     val next = code.getOrNull(label + 1)
     val nextResult = code.getOrNull(label + 2) as? OneRegisterInstruction
-    if (fill != label - 5 || fillLoad.registerA != 5 || labelLoad.registerA != 13 || disposableScheme != 1 ||
+    if (fill != label - (if (old) 5 else 4) || fillLoad.registerA != 5 || labelLoad.registerA != labelRegister || disposableScheme != 1 ||
         next?.opcode != Opcode.INVOKE_INTERFACE ||
-        next.getReference<MethodReference>()?.toString() != "Landroidx/compose/ui/unit/c;->f1(F)F" ||
+        next.getReference<MethodReference>()?.toString() != "Landroidx/compose/ui/unit/${if (old) "c" else "d"};->f1(F)F" ||
         nextResult?.opcode != Opcode.MOVE_RESULT || nextResult.registerA != disposableScheme ||
         !method.hasOnlyFallThroughInto(label + 1) || !method.hasOnlyFallThroughInto(label + 2)
     ) {
@@ -2407,7 +2428,7 @@ private fun patchScheduledTooltipAccent() {
         val isLight = ImmutableFieldReference("Lcom/x/xds/core/a;", "a", "Z")
         iget(disposableScheme, disposableScheme, isLight)
         val hook = methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->xdsPairedFill(ZJJ)J")
-        invokeStatic(hook, disposableScheme, 5, 6, 13, 14)
+        invokeStatic(hook, disposableScheme, 5, 6, labelRegister, labelRegister + 1)
         moveResult(5, "J")
     }
 }
@@ -2433,7 +2454,7 @@ private fun patchScheduledLocalXdsAccents() {
         val read = code[fill] as TwoRegisterInstruction
         val labelRead = code[onFill] as TwoRegisterInstruction
         val draw = code.getOrNull(fill + 2) as? FiveRegisterInstruction
-        val drawDescriptor = "Landroidx/compose/foundation/p;->j(${modifier}JLandroidx/compose/ui/graphics/h1;)$modifier"
+        val drawDescriptor = "Landroidx/compose/foundation/p;->j(${modifier}JLandroidx/compose/ui/graphics/${if (is1253()) "h1" else "g1"};)$modifier"
         if (read.registerA != expectedFill || read.registerB != expectedScheme || labelRead.registerA != expectedOnFill ||
             onFill <= fill + 2 || draw?.opcode != Opcode.INVOKE_STATIC || draw.registerD != expectedFill ||
             draw.registerE != expectedFill + 1 || code[fill + 2].getReference<MethodReference>()?.toString() != drawDescriptor ||
@@ -2460,10 +2481,15 @@ private fun patchScheduledLocalXdsAccents() {
         }
         method.implementation!!.removeInstruction(inserted.lastIndex + 1)
     }
-    patchFill("Lcom/x/bookmarks/history/b;->q(Lcom/x/models/bookmarks/c;Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/internal/g;$modifier${composer}I)V", 4, 4, 5)
-    patchFill("Lcom/x/article/composer/c0;->invoke(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", 13, 12, 2)
+    val old = is1253()
+    val gms = "Lcom/google/android/gms/internal/"
+    patchFill((if (old) "Lcom/x/bookmarks/history/b;->q" else "${gms}mlkit_vision_face/f6;->m") +
+        "(Lcom/x/models/bookmarks/c;Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/internal/g;$modifier${composer}I)V", 4, 4, 5)
+    patchFill((if (old) "Lcom/x/article/composer/c0;" else "Lcom/stripe/android/paymentsheet/ui/t1;") +
+        "->invoke(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", 13, 12, 2)
 
-    val indicator = resolve("Lcom/x/composer/ui/k;->v(${composer}I)V")
+    val indicator = resolve((if (old) "Lcom/x/composer/ui/k;->v" else "${gms}mlkit_vision_barcode/i2;->h") + "(${composer}I)V")
+    val schemeRegister = if (old) 12 else 0
     val code = indicator.instructions
     val foreground = "$scheme->r:J"
     val read = requireExactlyOne("Stock Composer progress accent load", code.indices.filter { i ->
@@ -2471,14 +2497,14 @@ private fun patchScheduledLocalXdsAccents() {
     })
     val load = code[read] as TwoRegisterInstruction
     val paint = code.getOrNull(read + 8) as? Instruction3rc
-    if (load.registerA != 1 || load.registerB != 12 || paint?.opcode != Opcode.INVOKE_STATIC_RANGE ||
+    if (load.registerA != 1 || load.registerB != schemeRegister || paint?.opcode != Opcode.INVOKE_STATIC_RANGE ||
         paint.startRegister != 0 || code[read + 8].getReference<MethodReference>()?.toString() !=
-            "Landroidx/compose/material3/k9;->a(${modifier}JFJIF${composer}II)V" ||
+            "Landroidx/compose/material3/${if (old) "k9" else "j9"};->a(${modifier}JFJIF${composer}II)V" ||
         !indicator.hasOnlyFallThroughInto(read + 1)
     ) throw PatchException("Stock Composer progress accent anchor moved")
-    indicator.insertHook(read + 1, excludedRegisters = setOf(1, 2, 12), relocateBranchTargets = false) {
+    indicator.insertHook(read + 1, excludedRegisters = setOf(1, 2, schemeRegister), relocateBranchTargets = false) {
         val flag = scratchRegister(RegisterLimit.FOUR_BIT)
-        iget(flag, 12, lightField)
+        iget(flag, schemeRegister, lightField)
         invokeStatic(methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->xdsIndicatorAccent(ZJ)J"), flag, 1, 2)
         moveResult(1, "J")
     }
@@ -2494,7 +2520,9 @@ private fun patchScheduledAdditionalXdsAccents() {
     val onColor = ImmutableFieldReference(scheme, "q", "J")
     val isLight = ImmutableFieldReference(scheme, "a", "Z")
     val setAlpha = "Landroidx/compose/ui/graphics/z;->c(FJ)J"
-    val setFill = "Landroidx/compose/foundation/p;->j(${modifier}JLandroidx/compose/ui/graphics/h1;)$modifier"
+    val old = is1253()
+    val gms = "Lcom/google/android/gms/internal/"
+    val setFill = "Landroidx/compose/foundation/p;->j(${modifier}JLandroidx/compose/ui/graphics/${if (old) "h1" else "g1"};)$modifier"
     fun resolve(descriptor: String) = requireExactlyOne("Stock XDS accent consumer $descriptor",
         mutableClassDefBy(descriptor.substringBefore("->")).methods.filter { it.toString() == descriptor })
     fun MutableMethod.findRead(field: FieldReference) = requireExactlyOne("Stock XDS accent read $field in $this",
@@ -2521,12 +2549,12 @@ private fun patchScheduledAdditionalXdsAccents() {
             moveResult(color, "J")
         }
     }
-    tintBeforeAlpha("Lcom/x/broadcast/controls/a1;->c(Ljava/lang/String;Z$FUNCTION0_DESCRIPTOR${composer}I)V",
+    tintBeforeAlpha((if (old) "Lcom/x/broadcast/controls/a1;->c" else "${gms}mlkit_vision_face/t9;->b") + "(Ljava/lang/String;Z$FUNCTION0_DESCRIPTOR${composer}I)V",
         8, 4, 2, "live_chat_toolbar_reaction-")
-    tintBeforeAlpha("Lcom/x/notifications/tab/unread/c;->a(Lcom/x/urt/scroll/w;ZLandroidx/compose/foundation/layout/d3;${modifier}Z${composer}I)V",
+    tintBeforeAlpha("Lcom/x/notifications/tab/unread/c;->a(Lcom/x/urt/scroll/${if (old) "w" else "y"};ZLandroidx/compose/foundation/layout/${if (old) "d3" else "a3"};${modifier}Z${composer}I)V",
         2, 2, 1, null)
 
-    val offline = resolve("Lcom/x/offline/hub/ui/a;->M(F${composer}I)V")
+    val offline = resolve((if (old) "Lcom/x/offline/hub/ui/a;->M" else "Landroidx/core/telecom/internal/utils/f;->c") + "(F${composer}I)V")
     val offlineRead = offline.findRead(fgBrand)
     val offlineColor = offline.instructions[offlineRead] as TwoRegisterInstruction
     if (offlineColor.registerA != 1 || offlineColor.registerB != 1 ||
@@ -2573,11 +2601,11 @@ private fun patchScheduledAdditionalXdsAccents() {
         method.removeAuditedXdsRead(inserted.lastIndex + 1, buttonBrand, color, receiver)
     }
     // Stock "Upgrade" uses buttonBrand. The separate "Subscribe" branch uses another role.
-    pairedBrandButton("Lcom/x/broadcast/controls/f3;->f(Lcom/x/broadcast/controls/f1;$FUNCTION0_DESCRIPTOR${composer}I)V",
+    pairedBrandButton((if (old) "Lcom/x/broadcast/controls/f3;->f(Lcom/x/broadcast/controls/f1;" else "Lcom/x/broadcast/controls/z2;->f(Lcom/x/broadcast/controls/a1;") + "$FUNCTION0_DESCRIPTOR${composer}I)V",
         12, 3, 11, null, "live_chat_upsell_cta")
     // The component's same branch selects the brand fill and on-color text. Other button kinds keep both roles.
-    pairedBrandButton("Lcom/x/xds/components/j;->c(Lkotlinx/collections/immutable/d;$modifier${composer}I)V",
-        13, 13, 5, 3, null)
+    pairedBrandButton((if (old) "Lcom/x/xds/components/j;" else "Lcom/x/xds/components/i;") +
+        "->c(Lkotlinx/collections/immutable/d;$modifier${composer}I)V", 13, if (old) 13 else 9, 5, 3, null)
 }
 
 private fun MutableMethod.removeAuditedXdsRead(index: Int, field: FieldReference, color: Int, receiver: Int) {
