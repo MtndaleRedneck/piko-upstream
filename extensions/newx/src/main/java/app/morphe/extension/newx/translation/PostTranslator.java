@@ -354,7 +354,7 @@ public final class PostTranslator {
         TranslatorConfig config = TranslatorConfig.shared();
         String id = config.selectedId();
         TranslatorConfig.CustomProvider custom = config.customProvider(id);
-        String details = custom == null ? "" : custom.type + "\0" + custom.url + "\0" + custom.model + "\0" + custom.apiKey;
+        String details = custom == null ? "" : custom.type + "\0" + custom.url + "\0" + custom.model + "\0" + SecretFingerprint.of(custom.apiKey);
         return id + '\0' + resolveTargetLanguage() + '\0' + details;
     }
 
