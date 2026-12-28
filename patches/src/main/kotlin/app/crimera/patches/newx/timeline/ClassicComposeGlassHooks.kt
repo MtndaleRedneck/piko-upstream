@@ -16,6 +16,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.getReference
+import app.morphe.patcher.util.returnEarly
 import app.morphe.patcher.util.registersUsed
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -281,8 +282,31 @@ internal val glassIndicatorPaintPatch = patch {
         ).scopedMatchAll())
         rememberIndicatorSlots(batch.draft(row.classDef, row.method))
         installGlassIndicatorPaint(batch)
+        registerDensityConversion(batch)
         batch.commit()
     }
+}
+
+/**
+ * Density has two float conversions that only differ in direction. Hand the highlight bridge the
+ * one X's own glass code calls to turn dp into pixels.
+ */
+private fun registerDensityConversion(batch: DetachedNewXMethodBatch) {
+    val calls = mutableSetOf<String>()
+    classDefForEach { classDef ->
+        if (classDef.type.startsWith(GLASS_PACKAGE)) classDef.methods.forEach { method ->
+            method.implementation?.instructions?.forEach { instruction ->
+                val call = instruction.getReference<MethodReference>()
+                if (call != null && call.definingClass.startsWith("Landroidx/compose/ui/unit/") &&
+                    call.returnType == "F" && call.parameterTypes.map(CharSequence::toString) == listOf("F")
+                ) calls += call.definingClass.removeSurrounding("L", ";").replace('/', '.') + "|" + call.name
+            }
+        }
+    }
+    val conversion = requireExactlyOne("NewX glass dp to pixel conversion", calls.toList())
+    val owner = mutableClassDefBy(HIGHLIGHT)
+    val carrier = requireExactlyOne("Glass highlight name carrier", owner.methods.filter { it.name == "toPxName" })
+    batch.draft(owner, carrier).returnEarly(conversion)
 }
 
 private fun installGlassIndicatorPaint(batch: DetachedNewXMethodBatch) {

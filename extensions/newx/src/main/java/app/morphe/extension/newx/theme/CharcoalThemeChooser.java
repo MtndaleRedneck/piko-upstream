@@ -90,7 +90,10 @@ public final class CharcoalThemeChooser {
         WeakReference<Activity> activityRef = new WeakReference<>(activityFrom(composer));
         return () -> {
             Activity activity = activityRef.get();
-            if (activity == null || activity.isDestroyed() || activity.isFinishing()) return unit;
+            if (activity == null || activity.isDestroyed() || activity.isFinishing()) {
+                Utils.showToastShort(StringRef.str("piko_newx_theme_picker_unavailable"));
+                return unit;
+            }
             if (which != ROW_DARK && which != ROW_LIGHT && !DynamicColorPalette.isSupported()) return unit;
             int theme = contextIsDark(activity) ? android.R.style.Theme_DeviceDefault_Dialog_Alert
                     : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert;

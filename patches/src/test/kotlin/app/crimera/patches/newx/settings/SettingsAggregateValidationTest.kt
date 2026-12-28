@@ -1,5 +1,7 @@
 package app.crimera.patches.newx.settings
 
+import app.crimera.patches.newx.misc.dynamiccolor.dynamicColorPatch
+import app.crimera.patches.newx.misc.dynamiccolor.scheduledDarkThemesPatch
 import app.crimera.patches.downloader.downloaderManifestPatch
 import app.crimera.patches.newx.misc.bringbacktwitter.bringBackTwitterPatch
 import app.crimera.patches.newx.misc.clone.clonePatch
@@ -77,6 +79,12 @@ class SettingsAggregateValidationTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `version split theme patches never target the same app version`() {
+        fun versions(patch: Patch) = patch.compatibility!!.flatMap { it.targets }.map { it.version }.toSet()
+        assertEquals(emptySet(), versions(dynamicColorPatch) intersect versions(scheduledDarkThemesPatch))
     }
 
     @Test

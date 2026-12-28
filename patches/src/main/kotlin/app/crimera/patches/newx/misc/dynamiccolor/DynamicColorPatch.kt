@@ -46,6 +46,7 @@ import app.morphe.patcher.Match
 import app.morphe.patcher.fieldAccess
 import app.morphe.patcher.methodCall
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
 import app.morphe.patcher.string
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
@@ -582,7 +583,14 @@ private fun installAppearanceScreenRows(chooser: String) {
         const v26, 0x1ef7ee
         invoke-static/range {v0 .. v26}, $row
     """.trimIndent()
-    helper.addInstructions(0, listOf(rowCode(0), rowCode(1), rowCode(2), "return-void").joinToString("\n"))
+    // Phones without Material You have no accents to offer, so leave that row out.
+    val accentsGuard = """
+        invoke-static {}, $DYNAMIC_COLOR_PALETTE_DESCRIPTOR->isSupported()Z
+        move-result v1
+        if-eqz v1, :piko_no_accents
+    """.trimIndent()
+    helper.addInstructionsWithLabels(0, listOf(rowCode(0), rowCode(1), accentsGuard, rowCode(2),
+        ":piko_no_accents", "return-void").joinToString("\n"))
     owner.methods.add(helper)
     method.addInstructions(call + 1,
         "invoke-static/range {v${start + 22} .. v${start + 22}}, ${owner.type}->$name($composer)V")
