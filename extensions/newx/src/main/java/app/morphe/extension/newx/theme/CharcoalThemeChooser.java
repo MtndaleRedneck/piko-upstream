@@ -39,9 +39,9 @@ public final class CharcoalThemeChooser {
 
     private CharcoalThemeChooser() {}
 
-    /** Compose state factory class and method, replaced by the patch where X renamed them. */
+    /** Compose state factory class and method, then the composer's local read, replaced by the patch. */
     private static String hostNames() {
-        return "androidx.compose.runtime.i|y";
+        return "androidx.compose.runtime.i|y|m";
     }
 
     private static final int ROW_DARK = 0;
@@ -377,9 +377,10 @@ public final class CharcoalThemeChooser {
     /** The activity behind the composition's view. Local names differ between builds, so find it by value. */
     private static Activity activityFrom(Object composer) {
         try {
+            String consume = hostNames().split("\\|")[2];
             Method read = null;
             for (Method method : composer.getClass().getMethods()) {
-                if ("m".equals(method.getName()) && method.getParameterTypes().length == 1
+                if (consume.equals(method.getName()) && method.getParameterTypes().length == 1
                         && method.getParameterTypes()[0].getName().startsWith("androidx.compose.runtime.")) {
                     read = method;
                 }

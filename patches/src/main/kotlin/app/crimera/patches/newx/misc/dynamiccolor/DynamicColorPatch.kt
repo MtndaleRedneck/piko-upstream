@@ -1,5 +1,6 @@
 package app.crimera.patches.newx.misc.dynamiccolor
 
+import app.crimera.patches.newx.timeline.resolveRememberContract
 import app.crimera.patches.newx.timeline.resolveSnapshotState
 import com.android.tools.smali.dexlib2.util.MethodUtil
 import app.morphe.patcher.util.returnEarly
@@ -511,14 +512,17 @@ private fun installCharcoalThemeChooser() {
 
 /** Adds the background and accent rows under the System/Day/Night row of X's Appearance screen. */
 private fun installAppearanceScreenRows(chooser: String) {
-    val state = "Lcom/x/settings/accessibility/display/j;"
-    val entries = "Lcom/x/settings/accessibility/appearance/f;->getEntries()Lkotlin/enums/EnumEntries;"
+    // The screen takes a settings state and lists the theme enum's entries; both class letters change.
+    fun Instruction.isThemeEntries() = getReference<MethodReference>()?.let {
+        it.definingClass.startsWith("Lcom/x/settings/accessibility/appearance/") && it.name == "getEntries" &&
+            it.returnType == "Lkotlin/enums/EnumEntries;"
+    } == true
     val composer = "Landroidx/compose/runtime/Composer;"
     val screens = mutableListOf<Pair<com.android.tools.smali.dexlib2.iface.ClassDef, Method>>()
     classDefForEach { classDef ->
         classDef.methods.forEach { method ->
-            if (method.parameterTypes.firstOrNull()?.toString() == state &&
-                method.implementation?.instructions?.any { it.getReference<MethodReference>()?.toString() == entries } == true
+            if (method.parameterTypes.firstOrNull()?.startsWith("Lcom/x/settings/") == true &&
+                method.implementation?.instructions?.any { it.isThemeEntries() } == true
             ) screens += classDef to method
         }
     }
@@ -526,7 +530,7 @@ private fun installAppearanceScreenRows(chooser: String) {
     val owner = mutableClassDefBy(screen.first)
     val method = owner.methods.single { MethodUtil.methodSignaturesMatch(it, screen.second) }
     val body = method.instructions
-    val read = body.indexOfFirst { it.getReference<MethodReference>()?.toString() == entries }
+    val read = body.indexOfFirst { it.isThemeEntries() }
     // The first list row built after the entries is the theme row itself.
     val call = (read until body.size).firstOrNull { index ->
         val ref = body[index].getReference<MethodReference>()
@@ -602,7 +606,8 @@ private fun installAppearanceScreenRows(chooser: String) {
     val factory = resolveSnapshotState().factory
     val names = requireExactlyOne("Theme chooser name carrier",
         mutableClassDefBy(chooser).methods.filter { it.name == "hostNames" })
-    names.returnEarly(factory.definingClass.removeSurrounding("L", ";").replace('/', '.') + "|" + factory.name)
+    names.returnEarly(factory.definingClass.removeSurrounding("L", ";").replace('/', '.') + "|" + factory.name +
+        "|" + resolveRememberContract().consume)
 }
 
 private fun installNativeDarkModeRows(chooser: String) {
