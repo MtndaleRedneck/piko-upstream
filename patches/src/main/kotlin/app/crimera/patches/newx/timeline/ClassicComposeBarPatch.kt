@@ -215,11 +215,9 @@ val classicComposeBarPatch = patch(
             invokeStatic(methodReference("Lapp/morphe/extension/newx/timeline/ClassicComposeIcon;->isTwoColorBarIcon($OBJ)Z"), current)
             moveResult(current, "Z")
             ifEqz(current, Target.Local("piko_plain_bar_icon"))
-            // Use the same Color.Unspecified construction as X's Compose icon renderer: no tint/filter.
-            constInt(current, 0)
-            sget(plus, fieldReference("Landroidx/compose/ui/graphics/colorspace/c;->u:Landroidx/compose/ui/graphics/colorspace/p;"))
-            invokeStatic(methodReference("Landroidx/compose/ui/graphics/n0;->a(FFFFLandroidx/compose/ui/graphics/colorspace/b;)J"), current, current, current, current, plus)
-            moveResult(tint, "J")
+            // X's Compose icon renderer treats Color.Unspecified as no tint/filter.
+            // Color.Unspecified: all-zero channels in the "None" color space (id 16). No build-specific names.
+            constLong(tint, 16L)
             label("piko_plain_bar_icon")
             move(current, text, STR)
             invokeStatic(methodReference("$BRIDGE->title($OBJ$STR)$STR"), data, current)

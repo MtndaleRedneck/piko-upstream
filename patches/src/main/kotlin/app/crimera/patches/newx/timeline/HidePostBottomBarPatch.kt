@@ -10,11 +10,13 @@ import app.crimera.patches.common.scopedMatchAll
 import app.crimera.patches.newx.misc.inlineactions.parameterRegister
 import app.crimera.patches.newx.settings.Categories
 import app.crimera.patches.newx.settings.newXToggle
-import app.crimera.patches.newx.utils.Constants.COMPATIBILITY_NEW_X
 import app.crimera.patches.newx.utils.unsupportedOnMount
 import app.crimera.patches.settings.settingStrings
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
+import app.morphe.patcher.patch.ApkFileType
+import app.morphe.patcher.patch.AppTarget
+import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.classDefBy
@@ -255,7 +257,10 @@ val hideGlassBarOnPostPatch = patch(
     default = true,
 ) {
     unsupportedOnMount(default = true)
-    compatibleWith(COMPATIBILITY_NEW_X)
+    compatibleWith(Compatibility(
+        name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM,
+        appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29), AppTarget(version = "12.54.3-prod.01", minSdk = 29)),
+    ))
     category("Experimental")
     dependsOn(postBottomBarPolicyPatch)
     newXToggle(
