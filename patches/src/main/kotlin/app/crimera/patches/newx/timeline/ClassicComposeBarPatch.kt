@@ -46,7 +46,6 @@ private const val FN = "Lkotlin/jvm/functions/Function0;"
 private const val STR = "Ljava/lang/String;"
 private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
 private const val MOD = "Landroidx/compose/ui/Modifier;"
-private const val BAR = "Lcom/x/main/e0;"
 
 @Suppress("unused")
 val classicComposeBarPatch = patch(
@@ -68,10 +67,16 @@ val classicComposeBarPatch = patch(
         val batch = DetachedNewXMethodBatch()
         fun Method.types() = parameterTypes.map(CharSequence::toString)
         fun Method.body() = implementation?.instructions?.toList().orEmpty()
-        val itemMatch = requireExactlyOne("NewX regular navigation button", Fingerprint(definingClass = BAR, name = "e",
-            returnType = "V").scopedMatchAll())
+        // The bar's class and its methods are renamed on each build, so each is picked by its shape.
+        val itemMatch = requireExactlyOne("NewX regular navigation button", Fingerprint(definingClass = "Lcom/x/main/",
+            returnType = "V", custom = { method, _ -> method.parameterTypes.map(CharSequence::toString).let {
+                AccessFlags.STATIC.isSet(method.accessFlags) && it.size == 8 &&
+                    it[0].startsWith("Landroidx/compose/foundation/layout/") && it[1] == "Z" &&
+                    it[2].startsWith("Lcom/x/navigation/") && it[3].startsWith("Lcom/x/main/api/landing/") &&
+                    it.drop(4) == listOf(FN, MOD, COMPOSER, "I")
+            } }).scopedMatchAll())
+        val bar = itemMatch.originalMethod.definingClass
         val itemTypes = itemMatch.method.types()
-        if (itemTypes.size != 8 || itemTypes[1] != "Z" || itemTypes[4] != FN) throw PatchException("Navigation button shape moved")
         val nav = itemTypes[2]
         val data = itemTypes[3]
         installClassicComposeGlassHooks(batch, nav, data)
@@ -114,7 +119,7 @@ val classicComposeBarPatch = patch(
         }
 
         val regularBar = requireExactlyOne("NewX bottom bar presentation loop",
-            Fingerprint(definingClass = BAR, name = "b",
+            Fingerprint(definingClass = bar,
                 filters = listOf(methodCall(definingClass = "Ljava/util/LinkedHashMap;", name = "entrySet", returnType = SET))).scopedMatchAll())
         val compactBar = requireExactlyOne("NewX compact bottom bar presentation loop", compactBars)
 
@@ -191,16 +196,18 @@ val classicComposeBarPatch = patch(
             move(click, current, FN)
         }
 
-        val contentMatch = requireExactlyOne("NewX navigation icon and label", Fingerprint(definingClass = BAR, name = "f",
+        val contentMatch = requireExactlyOne("NewX navigation icon and label", Fingerprint(definingClass = bar,
             returnType = "V", custom = { method, _ -> method.parameterTypes.map(CharSequence::toString).let {
-                it.size == 7 && it[1] == STR && it[2] == COMPOSE_ICON_TYPE && it[3] == data && it[4] == "J" && it[5] == COMPOSER
+                // Newer builds take a scope before the label; older ones a flag after it.
+                it.size == 7 && listOf(STR, COMPOSE_ICON_TYPE, data, "J", COMPOSER).all(it::contains)
             } }).scopedMatchAll())
         val composeIcon = resolveComposeIconField().toString()
         val content = batch.draft(contentMatch.classDef, contentMatch.method)
-        val text = content.parameterRegister(1)
-        val icon = content.parameterRegister(2)
-        val tabData = content.parameterRegister(3)
-        val tint = content.parameterRegister(4)
+        val contentTypes = contentMatch.method.types()
+        val text = content.parameterRegister(contentTypes.indexOf(STR))
+        val icon = content.parameterRegister(contentTypes.indexOf(COMPOSE_ICON_TYPE))
+        val tabData = content.parameterRegister(contentTypes.indexOf(data))
+        val tint = content.parameterRegister(contentTypes.indexOf("J"))
         content.insertHook(index = 0, excludedRegisters = listOf(text, icon, tabData, tint, tint + 1), relocateBranchTargets = false) {
             val data = scratchRegister(RegisterLimit.FOUR_BIT)
             val current = scratchRegister(RegisterLimit.FOUR_BIT)

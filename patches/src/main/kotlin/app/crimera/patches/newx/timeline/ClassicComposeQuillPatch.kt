@@ -249,11 +249,14 @@ val classicComposeQuillPatch = patch(
         fun Method.drawsStockQuill(): Boolean {
             val code = implementation?.instructions?.toList() ?: return false
             return code.indices.any { load ->
-                if (quillField == null || code[load].getReference<FieldReference>()?.toString() != quillField) return@any false
+                if (quillField == null || code[load].opcode != Opcode.SGET_OBJECT ||
+                    code[load].getReference<FieldReference>()?.toString() != quillField
+                ) return@any false
                 val register = (code[load] as OneRegisterInstruction).registerA
                 (load + 1..minOf(load + 24, code.lastIndex)).any { use ->
                     val types = code[use].getReference<MethodReference>()?.parameterTypes?.map(CharSequence::toString)
-                    types != null && COMPOSE_ICON_TYPE in types && provesValueFromInstructionOnSourcePaths(load, register, use,
+                    (code[use].opcode == Opcode.INVOKE_STATIC || code[use].opcode == Opcode.INVOKE_STATIC_RANGE) &&
+                        types != null && COMPOSE_ICON_TYPE in types && provesValueFromInstructionOnSourcePaths(load, register, use,
                         code[use].argumentRegister(types.indexOf(COMPOSE_ICON_TYPE)))
                 }
             }
