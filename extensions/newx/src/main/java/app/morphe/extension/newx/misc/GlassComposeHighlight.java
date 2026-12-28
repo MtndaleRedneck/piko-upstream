@@ -16,6 +16,11 @@ public final class GlassComposeHighlight {
 
     private GlassComposeHighlight() {}
 
+    /** "selection animation|value getter|count|padding|extra|positions|widths", set by the patch. */
+    static String fieldNames() {
+        return "b|e|d|b|c|e|f";
+    }
+
     /** Density's dp to pixel method as "class|method", set by the patch from X's own glass code. */
     static String toPxName() {
         return "androidx.compose.ui.unit.c|f1";
@@ -65,13 +70,14 @@ public final class GlassComposeHighlight {
         final Field animation, count, positions, widths, padding, extra;
         final Method indexValue, toPx;
         Access(Object selection, Object geometry, Object density) throws ReflectiveOperationException {
-            animation = selection.getClass().getField("b");
-            indexValue = animation.getType().getMethod("e");
-            count = geometry.getClass().getField("d");
-            padding = geometry.getClass().getField("b");
-            extra = geometry.getClass().getField("c");
-            positions = geometry.getClass().getField("e");
-            widths = geometry.getClass().getField("f");
+            String[] field = fieldNames().split("\\|");
+            animation = selection.getClass().getField(field[0]);
+            indexValue = animation.getType().getMethod(field[1]);
+            count = geometry.getClass().getField(field[2]);
+            padding = geometry.getClass().getField(field[3]);
+            extra = geometry.getClass().getField(field[4]);
+            positions = geometry.getClass().getField(field[5]);
+            widths = geometry.getClass().getField(field[6]);
             String[] name = toPxName().split("\\|");
             toPx = Class.forName(name[0], false, density.getClass().getClassLoader()).getMethod(name[1], float.class);
         }

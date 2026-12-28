@@ -1,5 +1,7 @@
 package app.crimera.patches.newx.timeline
 
+import com.android.tools.smali.dexlib2.AccessFlags
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import app.crimera.bytecode.RegisterLimit
 import app.crimera.bytecode.Target
 import app.crimera.bytecode.fieldReference
@@ -310,6 +312,52 @@ private fun registerDensityConversion(batch: DetachedNewXMethodBatch) {
     batch.draft(owner, carrier).returnEarly(conversion)
 }
 
+/**
+ * The fields the highlight reads, each picked by what X's own code does with it, as
+ * "selection animation|its value getter|count|padding|extra|positions|widths".
+ */
+private fun indicatorNames(geometry: String, selection: String, draw: List<Instruction>): List<String> {
+    val geometryClass = classDefBy(geometry)
+    fun fields(type: String) = geometryClass.fields
+        .filter { !AccessFlags.STATIC.isSet(it.accessFlags) && it.type == type }.map { it.name }
+    fun reads(label: String, parameters: List<String>, returns: String, type: String): String {
+        val method = requireExactlyOne("NewX glass geometry $label method", geometryClass.methods.filter {
+            it.returnType == returns && it.parameterTypes.map(CharSequence::toString) == parameters
+        })
+        return requireExactlyOne("NewX glass geometry $label", method.implementation!!.instructions
+            .mapNotNull { it.getReference<com.android.tools.smali.dexlib2.iface.reference.FieldReference>() }
+            .filter { it.definingClass == geometry && it.type == type }.map { it.name }.distinct())
+    }
+    // Interpolating between items reads the item count; an item's offset adds the padding to its position.
+    val count = reads("count", listOf("[F", "F"), "F", "I")
+    val padding = reads("padding", listOf("I"), "I", "F")
+    val positions = reads("positions", listOf("I"), "I", "[F")
+    val extra = requireExactlyOne("NewX glass geometry second inset", fields("F").filter { it != padding })
+    val widths = requireExactlyOne("NewX glass geometry widths", fields("[F").filter { it != positions })
+
+    // The selected position is the animation the constructor starts from the initial index.
+    val constructor = requireExactlyOne("NewX glass selection constructor", classDefBy(selection).methods.filter {
+        it.name == "<init>" && it.parameterTypes.map(CharSequence::toString) == listOf("I")
+    }).implementation!!.instructions.toList()
+    val fromIndex = constructor.indexOfFirst { it.opcode == Opcode.INT_TO_FLOAT }
+    if (fromIndex < 0) throw PatchException("NewX glass selection start moved")
+    val animation = constructor.drop(fromIndex).firstOrNull { it.opcode == Opcode.IPUT_OBJECT }
+        ?.getReference<com.android.tools.smali.dexlib2.iface.reference.FieldReference>()
+        ?: throw PatchException("NewX glass selection animation moved")
+    val getter = requireExactlyOne("NewX glass selection value read", draw.indices.mapNotNull { i ->
+        val read = draw[i].getReference<com.android.tools.smali.dexlib2.iface.reference.FieldReference>()
+        if (read?.toString() != animation.toString()) return@mapNotNull null
+        draw.getOrNull(i + 1)?.getReference<MethodReference>()?.takeIf {
+            it.definingClass == animation.type && it.parameterTypes.isEmpty() && it.returnType == "Ljava/lang/Object;"
+        }?.name
+    }.distinct())
+    val names = listOf(animation.name, getter, count, padding, extra, positions, widths)
+    requireHostMembers(geometry, "$padding:F", "$extra:F", "$count:I", "$positions:[F", "$widths:[F")
+    requireHostMembers(selection, animation.name)
+    requireHostMembers(animation.type, "$getter()")
+    return names
+}
+
 private fun installGlassIndicatorPaint(batch: DetachedNewXMethodBatch) {
     val drawMatch = requireExactlyOne("NewX native glass indicator draw", glassIndicatorDraw().scopedMatchAll())
     val draw = batch.draft(drawMatch.classDef, drawMatch.method)
@@ -325,10 +373,10 @@ private fun installGlassIndicatorPaint(batch: DetachedNewXMethodBatch) {
         }
     })
     val selection = requireExactlyOne("NewX glass indicator selection", glassTypes.filter { it != geometry })
-    requireHostMembers(geometry, "b:F", "c:F", "d:I", "e:[F", "f:[F")
-    requireHostMembers(selection, "b")
-    requireHostMembers(requireExactlyOne("NewX glass indicator animation",
-        classDefBy(selection).fields.filter { it.name == "b" }).type, "e()")
+    val names = indicatorNames(geometry, selection, body)
+    val owner = mutableClassDefBy(HIGHLIGHT)
+    batch.draft(owner, requireExactlyOne("Glass highlight field carrier",
+        owner.methods.filter { it.name == "fieldNames" })).returnEarly(names.joinToString("|"))
     val pivot = requireExactlyOne("native indicator corner radius", body.indices.filter { i ->
         val call = body[i]
         call.getReference<MethodReference>()?.toString() == "Ljava/lang/Math;->min(FF)F" &&
