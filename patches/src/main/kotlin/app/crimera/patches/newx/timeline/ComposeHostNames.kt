@@ -55,9 +55,47 @@ internal fun resolveDrawWithContent(): Pair<String, String> {
     return requireExactlyOne("Compose drawWithContent modifier", matches)
 }
 
+/** LayoutCoordinates, the onPlaced modifier and boundsInWindow, whose short names differ per build. */
+internal data class LayoutNames(val coordinates: String, val owner: String, val onPlaced: String, val boundsOwner: String, val bounds: String)
+
+internal fun resolveLayoutNames(): LayoutNames {
+    val layout = "Landroidx/compose/ui/layout/"
+    val modifier = "Landroidx/compose/ui/Modifier;"
+    val classes = mutableListOf<ClassDef>()
+    classDefForEach { if (it.type.startsWith(layout)) classes += it }
+    fun Method.types() = parameterTypes.map(CharSequence::toString)
+    fun Method.created() = instructionList().filter { it.opcode == Opcode.NEW_INSTANCE }
+        .mapNotNull { it.getReference<TypeReference>()?.type }
+    // onPlaced is the modifier whose node is also told its size: LayoutAwareModifierNode.
+    val placed = classes.flatMap { owner ->
+        owner.methods.filter {
+            AccessFlags.STATIC.isSet(it.accessFlags) && it.returnType == modifier &&
+                it.types() == listOf(modifier, "Lkotlin/jvm/functions/Function1;")
+        }.mapNotNull { method ->
+            val element = method.created().singleOrNull()?.let { classDefByOrNull(it) } ?: return@mapNotNull null
+            val node = element.methods.filter { it.name != "<init>" }.flatMap { it.created() }.distinct()
+                .singleOrNull()?.let { classDefByOrNull(it) } ?: return@mapNotNull null
+            val coordinates = node.interfaces.mapNotNull { classDefByOrNull(it) }.firstNotNullOfOrNull { contract ->
+                val methods = contract.methods.filter { it.returnType == "V" && it.parameterTypes.size == 1 }
+                if (methods.none { it.types() == listOf("J") }) null
+                else methods.singleOrNull { it.types().single().startsWith(layout) }?.types()?.single()
+            } ?: return@mapNotNull null
+            Triple(owner.type, method.name, coordinates)
+        }
+    }
+    val (owner, onPlaced, coordinates) = requireExactlyOne("Compose onPlaced modifier", placed)
+    val (boundsOwner, bounds) = requireExactlyOne("Compose bounds in window", classes.flatMap { candidate ->
+        candidate.methods.filter {
+            AccessFlags.STATIC.isSet(it.accessFlags) && it.types() == listOf(coordinates, "Z") &&
+                it.returnType.startsWith("Landroidx/compose/ui/geometry/")
+        }.map { candidate.type to it.name }
+    })
+    return LayoutNames(coordinates, owner, onPlaced, boundsOwner, bounds)
+}
+
 /** LayoutCoordinates.isAttached: the coordinator asks its tail node, unlike the other boolean. */
 internal fun resolveAttachedCheck(): String {
-    val contract = "Landroidx/compose/ui/layout/h0;"
+    val contract = resolveLayoutNames().coordinates
     val names = classDefByOrNull(contract)?.methods
         ?.filter { it.parameterTypes.isEmpty() && it.returnType == "Z" }?.map { it.name }.orEmpty()
     val coordinators = mutableListOf<ClassDef>()

@@ -150,7 +150,7 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
         try {
             Access a = access;
             if (a == null) access = a = new Access(composer.getClass(), state.getClass());
-            Object local = a.consume.invoke(composer, a.viewLocal);
+            Object local = viewFrom(composer, a.consume, a.viewLocal);
             PatchPathDiagnostics.hit(10);
             if (!(local instanceof View)) { PatchPathDiagnostics.hit(11); return null; }
             a.start.invoke(composer, GROUP);
@@ -181,7 +181,7 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
         try {
             HeaderAccess helper = headerAccess;
             if (helper == null) headerAccess = helper = new HeaderAccess(composer.getClass());
-            Object local = helper.consume.invoke(composer, helper.viewLocal);
+            Object local = viewFrom(composer, helper.consume, helper.viewLocal);
             if (!(local instanceof View)) return null;
             View view = (View) local;
             HeaderBinding value = HOME_HEADER.get(view);
@@ -214,7 +214,7 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
             if (!SettingsRegistry.getBooleanOrDefault(ENABLED)) return original;
             HeaderAccess helper = headerAccess;
             if (helper == null) headerAccess = helper = new HeaderAccess(composer.getClass());
-            Object local = helper.consume.invoke(composer, helper.viewLocal);
+            Object local = viewFrom(composer, helper.consume, helper.viewLocal);
             if (!(local instanceof View view)) return original;
             // The actual onPlaced node retains its installed wrapper. Reuse that identity
             // for the same view, mode and stock delegate on subsequent recompositions.
@@ -503,11 +503,36 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
      * "isAttached|measured row class|observer class|remembered|forgotten|abandoned|read|write|
      * bounds left|top|right|bottom|
      * start group|end group|CompositionLocal read|
-     * drawContent",
+     * drawContent|LayoutCoordinates class|bounds-in-window class|its method|
+     * visible rows|viewport start|end|item count|reversed|orientation|end padding",
      * set by the patch because X renames them per build.
      */
     private static String hostNames() {
-        return "K|androidx.compose.foundation.lazy.y|androidx.compose.runtime.y2|f|g|c|Y|y0|a|b|c|d|n0|u|m|a";
+        return "K|androidx.compose.foundation.lazy.y|androidx.compose.runtime.y2|f|g|c|Y|y0|a|b|c|d|n0|u|m|a"
+                + "|androidx.compose.ui.layout.h0|androidx.compose.ui.layout.n|g|n|o|p|q|r|s|t";
+    }
+
+    private static volatile Object foundViewLocal;
+
+    /** The Android View local is lettered differently between builds, so it is told by its value. */
+    private static Object viewFrom(Object composer, Method consume, Object guess)
+            throws ReflectiveOperationException {
+        Object known = foundViewLocal;
+        Object value = consume.invoke(composer, known != null ? known : guess);
+        if (known != null || value instanceof View) return value;
+        Class<?> holder = Class.forName("androidx.compose.ui.platform.AndroidCompositionLocals_androidKt",
+                false, composer.getClass().getClassLoader());
+        for (Field field : holder.getDeclaredFields()) {
+            if (!java.lang.reflect.Modifier.isStatic(field.getModifiers()) || field.getType() != guess.getClass()) continue;
+            field.setAccessible(true);
+            Object local = field.get(null);
+            Object candidate = consume.invoke(composer, local);
+            if (candidate instanceof View) {
+                foundViewLocal = local;
+                return candidate;
+            }
+        }
+        return value;
     }
 
     /** CompositionLocal reads; the local's base class is renamed per build. */
@@ -1071,11 +1096,11 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
             update = composer.getMethod(names[7], Object.class);
             viewLocal = Class.forName("androidx.compose.ui.platform.AndroidCompositionLocals_androidKt", false, loader).getField("f").get(null);
             consume = contextRead(composer, viewLocal);
-            Class<?> coords = Class.forName("androidx.compose.ui.layout.h0", false, loader);
+            Class<?> coords = Class.forName(names[16], false, loader);
             // The patch resolves the method that checks the attached modifier node. d() is an
             // unrelated layout flag.
             isAttached = coords.getMethod(names[0]);
-            inWindow = Class.forName("androidx.compose.ui.layout.n", false, loader).getMethod("g", coords, boolean.class);
+            inWindow = Class.forName(names[17], false, loader).getMethod(names[18], coords, boolean.class);
             left = inWindow.getReturnType().getField(names[8]);
             right = inWindow.getReturnType().getField(names[10]);
             top = inWindow.getReturnType().getField(names[9]);
@@ -1083,13 +1108,13 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
             measure = state.getMethod("h");
             Class<?> metrics = measure.getReturnType();
             firstMeasured = metrics.getField("a");
-            visibleItems = metrics.getField("n");
-            viewportStart = metrics.getField("o");
-            viewportEnd = metrics.getField("p");
-            total = metrics.getField("q");
-            reversed = metrics.getField("r");
-            orientation = metrics.getField("s");
-            afterPadding = metrics.getField("t");
+            visibleItems = metrics.getField(names[19]);
+            viewportStart = metrics.getField(names[20]);
+            viewportEnd = metrics.getField(names[21]);
+            total = metrics.getField(names[22]);
+            reversed = metrics.getField(names[23]);
+            orientation = metrics.getField(names[24]);
+            afterPadding = metrics.getField(names[25]);
             itemType = Class.forName(names[1], false, loader);
             index = itemType.getMethod("getIndex");
             key = itemType.getMethod("getKey");

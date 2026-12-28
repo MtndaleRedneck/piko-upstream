@@ -56,7 +56,6 @@ private const val THUMB =
     "Lapp/morphe/extension/newx/timeline/FollowingTimelineThumb;->forTimeline($OBJECT$OBJECT$OBJECT)$DRAW_BLOCK"
 private const val PLACEMENT_CALLBACK =
     "Lapp/morphe/extension/newx/timeline/FollowingTimelineThumb;->placement($DRAW_BLOCK)$DRAW_BLOCK"
-private const val ON_PLACED = "Landroidx/compose/ui/layout/n;->t($MODIFIER$DRAW_BLOCK)$MODIFIER"
 /** The lazy-list scroll callback asks its state whether it can still move in each direction. */
 private fun lazyState(references: List<String>): Boolean = listOf("c", "d").all { name ->
     references.any { it.startsWith("Landroidx/compose/foundation/lazy/") && !it.contains("/grid/") &&
@@ -124,6 +123,8 @@ val followingTimelineScrollIndicatorPatch = patch(
         val stateType = listParameters[0]
         val drawWithContent = resolveDrawWithContent().let { (owner, name) -> "$owner->$name($MODIFIER$DRAW_BLOCK)$MODIFIER" }
 
+        val layout = resolveLayoutNames()
+        val ON_PLACED = "${layout.owner}->${layout.onPlaced}($MODIFIER$DRAW_BLOCK)$MODIFIER"
         val batch = DetachedNewXMethodBatch()
         val renderer = requireExactlyOne("NewX URT timeline renderer", Fingerprint(
             definingClass = rendererType, name = "e", returnType = "V",
@@ -527,17 +528,28 @@ val followingTimelineScrollIndicatorPatch = patch(
             .methods.single { it.name == "hostNames" }.returnEarly(
                 resolveRememberContract().let { remember ->
                     val attached = resolveAttachedCheck()
-                    requireHostMembers("Landroidx/compose/ui/layout/h0;", "$attached():Z")
-                    requireHostMembers("Landroidx/compose/ui/layout/n;", "g(Landroidx/compose/ui/layout/h0;Z)")
                     requireHostMembers(measuredRow, "getIndex():I", "getKey()", "a():I", "m():I", "p:I")
                     val layoutInfo = requireExactlyOne("NewX lazy layout result", classDefBy(stateType).methods.filter {
                         it.name == "h" && it.parameterTypes.isEmpty()
                     }).returnType
-                    requireHostMembers(layoutInfo, "a", "n:Ljava/util/List;", "o:I", "p:I", "q:I", "r:Z", "s", "t:I")
+                    // The result's members are lettered in declaration order: the visible rows, then
+                    // viewport start and end, item count, reversed, orientation and end padding.
+                    val members = classDefBy(layoutInfo).instanceFields.sortedBy { it.name }
+                    val rows = requireExactlyOne("NewX lazy visible rows", members.indices.filter {
+                        members[it].type == "Ljava/util/List;"
+                    })
+                    val window = members.subList(rows, minOf(rows + 7, members.size))
+                    if (window.size != 7 || window.map { it.type.takeIf { type -> type.length == 1 } ?: "L" } !=
+                        listOf("L", "I", "I", "I", "Z", "L", "I")
+                    ) throw PatchException("NewX lazy layout result members moved")
+                    requireHostMembers(layoutInfo, "a")
                     listOf(attached, measuredRow.removeSurrounding("L", ";").replace('/', '.'),
                         remember.observer, remember.remembered, remember.forgotten, remember.abandoned,
                         remember.read, remember.write).plus(resolveWindowBoundsFields())
                         .plus(listOf(remember.startGroup, remember.endGroup, remember.consume, resolveDrawContent()))
+                        .plus(listOf(layout.coordinates.removeSurrounding("L", ";").replace('/', '.'),
+                            layout.boundsOwner.removeSurrounding("L", ";").replace('/', '.'), layout.bounds))
+                        .plus(window.map { it.name })
                         .joinToString("|")
                 },
             )

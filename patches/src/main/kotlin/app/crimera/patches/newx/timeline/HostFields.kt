@@ -30,9 +30,9 @@ internal fun isEnumType(type: String) = classDefByOrNull(type)?.superclass == "L
 
 /** Left, top, right and bottom of the Rect that bounds-in-window returns, in its printed order. */
 internal fun resolveWindowBoundsFields(): List<String> {
-    val coordinates = "Landroidx/compose/ui/layout/h0;"
-    val bounds = requireExactlyOne("Compose bounds in window", classDefBy("Landroidx/compose/ui/layout/n;").methods.filter {
-        it.name == "g" && it.parameterTypes.map(CharSequence::toString) == listOf(coordinates, "Z")
+    val layout = resolveLayoutNames()
+    val bounds = requireExactlyOne("Compose bounds in window", classDefBy(layout.boundsOwner).methods.filter {
+        it.name == layout.bounds && it.parameterTypes.map(CharSequence::toString) == listOf(layout.coordinates, "Z")
     }).returnType
     val toString = requireExactlyOne("Compose Rect description", classDefBy(bounds).methods.filter {
         it.name == "toString" && it.parameterTypes.isEmpty()
