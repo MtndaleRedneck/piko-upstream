@@ -5,7 +5,6 @@ import java.lang.reflect.Method;
 
 import app.morphe.extension.crimera.settings.SettingsRegistry;
 import app.morphe.extension.newx.timeline.ClassicComposeIcon;
-import app.morphe.extension.newx.timeline.CompactGlassPaint;
 import kotlin.jvm.functions.Function1;
 
 /** Extends the Compose button's background paint using the existing item's exact native slot. */
@@ -40,9 +39,7 @@ public final class FullGlassComposePaint {
     }
 
     public static Function1<?, ?> forItem(Object item, Object composeIcon) {
-        if (!ClassicComposeBar.isGlassAction(item) || CompactGlassPaint.paintsCompact()
-                || !SettingsRegistry.isLoaded()
-                || SettingsRegistry.getBooleanOrDefault("newx.experimental.compact_navigation_bar", false)) return null;
+        if (!ClassicComposeBar.isGlassAction(item) || !SettingsRegistry.isLoaded()) return null;
         Layer known = layer;
         if (known != null && known.icon() == composeIcon) return known.draw();
         try {
