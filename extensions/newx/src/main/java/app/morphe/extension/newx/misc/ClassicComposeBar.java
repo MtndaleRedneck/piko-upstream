@@ -40,6 +40,14 @@ public final class ClassicComposeBar {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Access access;
 
+    /**
+     * Names X changes per build, set by the patch: remembered, forgotten and abandoned callbacks,
+     * state factory class and method, tab data class, floating button content class.
+     */
+    private static String hostNames() {
+        return "";
+    }
+
     private ClassicComposeBar() {}
 
     static boolean enabled() { return SettingsRegistry.getBooleanOrDefault(SETTING, false); }
@@ -323,10 +331,14 @@ public final class ClassicComposeBar {
         abstract void unmount();
 
         @Override public Object invoke(Object proxy, Method method, Object[] args) {
-            switch (method.getName()) {
-                case "f": mount(); return null; // stock Compose onRemembered
-                case "g": unmount(); return null; // stock Compose onForgotten
-                case "c": return null; // stock Compose onAbandoned, was never mounted
+            String name = method.getName();
+            String[] host = hostNames().split("\\|");
+            if (args == null && host.length == 7) {
+                if (name.equals(host[0])) { mount(); return null; } // stock Compose onRemembered
+                if (name.equals(host[1])) { unmount(); return null; } // stock Compose onForgotten
+                if (name.equals(host[2])) return null; // stock Compose onAbandoned, was never mounted
+            }
+            switch (name) {
                 case "equals": return args != null && args.length == 1 && proxy == args[0];
                 case "hashCode": return System.identityHashCode(proxy);
                 case "toString": return "Compose action lifetime";
@@ -507,41 +519,68 @@ public final class ClassicComposeBar {
 
     private static final class Access {
         final Class<?> observer;
-        final Method start, end, get, update, context, stateFactory, stateGet, stateSet;
-        final Object contextKey, viewKey;
+        final Method start, end, get, update, stateFactory, stateGet, stateSet;
         final java.lang.reflect.Constructor<?> tabData;
         final java.lang.reflect.Field fabKind, badge;
+        private final Method context;
+        private final Class<?> locals;
+        private Object viewKey;
 
         Access(Class<?> composer) throws ReflectiveOperationException {
             ClassLoader l = composer.getClassLoader();
+            String[] host = hostNames().split("\\|");
+            if (host.length != 7) throw new NoSuchMethodException("Compose names were not patched in");
             observer = Class.forName("androidx.compose.runtime.y2", false, l);
-            observer.getMethod("c"); observer.getMethod("f"); observer.getMethod("g");
+            observer.getMethod(host[0]); observer.getMethod(host[1]); observer.getMethod(host[2]);
             start = composer.getMethod("n0", int.class);
             end = composer.getMethod("u", boolean.class);
             get = composer.getMethod("Y");
             update = composer.getMethod("y0", Object.class);
-            context = composer.getMethod("m", Class.forName("androidx.compose.runtime.k2", false, l));
-            Class<?> locals = Class.forName("androidx.compose.ui.platform.AndroidCompositionLocals_androidKt", false, l);
-            contextKey = locals.getField("b").get(null);
-            viewKey = locals.getField("f").get(null);
-            stateFactory = Class.forName("androidx.compose.runtime.i", false, l).getMethod("y", Object.class);
+            Method local = null;
+            for (Method method : composer.getMethods()) {
+                if ("m".equals(method.getName()) && method.getParameterTypes().length == 1
+                        && method.getParameterTypes()[0].getName().startsWith("androidx.compose.runtime.")) {
+                    local = method;
+                }
+            }
+            if (local == null) throw new NoSuchMethodException("Composition local reader");
+            context = local;
+            locals = Class.forName("androidx.compose.ui.platform.AndroidCompositionLocals_androidKt", false, l);
+            stateFactory = Class.forName(host[3], false, l).getMethod(host[4], Object.class);
             stateGet = stateFactory.getReturnType().getMethod("getValue");
             stateSet = stateFactory.getReturnType().getMethod("setValue", Object.class);
-            tabData = Class.forName("com.x.main.api.landing.l1", false, l).getConstructor(int.class, boolean.class);
+            tabData = Class.forName(host[5], false, l).getConstructor(int.class, boolean.class);
             badge = tabData.getDeclaringClass().getField("a");
-            fabKind = Class.forName("com.x.composer.fab.o", false, l).getField("h");
+            fabKind = Class.forName(host[6], false, l).getField("h");
+        }
+
+        /** The hosting view. Its local's field name differs between builds, so find it by value. */
+        private Object view(Object composer) throws ReflectiveOperationException {
+            if (viewKey != null) return context.invoke(composer, viewKey);
+            for (java.lang.reflect.Field field : locals.getFields()) {
+                if (!context.getParameterTypes()[0].isAssignableFrom(field.getType())) continue;
+                Object key = field.get(null);
+                Object value;
+                try { value = context.invoke(composer, key); }
+                catch (java.lang.reflect.InvocationTargetException ignored) { continue; }
+                if (value instanceof View) {
+                    viewKey = key;
+                    return value;
+                }
+            }
+            return null;
         }
 
         Session existingSession(Object composer) throws ReflectiveOperationException {
-            Object origin = context.invoke(composer, viewKey);
+            Object origin = view(composer);
             return origin instanceof View ? SESSIONS.get((View) origin) : null;
         }
 
         Session session(Object composer) throws ReflectiveOperationException {
-            Object origin = context.invoke(composer, viewKey);
+            Object origin = view(composer);
             if (!(origin instanceof View) || !((View) origin).isAttachedToWindow()) return null;
             View host = (View) origin;
-            Object local = context.invoke(composer, contextKey);
+            Object local = host.getContext();
             for (int depth = 0; depth < 12; depth++) {
                 if (local instanceof Activity) {
                     Activity activity = (Activity) local;

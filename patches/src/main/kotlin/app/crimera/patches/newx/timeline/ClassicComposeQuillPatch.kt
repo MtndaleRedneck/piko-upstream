@@ -41,7 +41,6 @@ import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 private const val ICONS_PACKAGE = "Lcom/x/icons/"
 private const val COMPOSE_ICON_DRAWABLE = "ic_vector_plus"
 private const val COMPOSE_LABEL_STRING = "tweet_fab_item"
-internal const val CURRENT_COMPOSE_ICON = "Lcom/x/icons/a;->x9:Lcom/x/icons/b;"
 internal const val COMPOSE_ICON_TYPE = "Lcom/x/icons/b;"
 internal const val COMPOSE_ICON_SELECT = "Lapp/morphe/extension/newx/timeline/ClassicComposeIcon;->select(Ljava/lang/Object;)Ljava/lang/Object;"
 
@@ -60,6 +59,16 @@ private object ComposeButtonFingerprint : Fingerprint(
 private data class IconSite(val method: Method, val index: Int)
 
 private data class Construction(val caller: Method, val discriminator: Int?)
+
+/** The catalog field holding the stock plus icon; X renames it between builds. */
+internal fun resolveComposeIconField(): FieldReference {
+    val catalog = requireExactlyOne("NewX compose icon catalog", ComposeIconCatalogFingerprint.scopedMatchAll())
+    val literalIndex = catalog.instructionMatches.first().index
+    return catalog.method.instructions.drop(literalIndex)
+        .firstOrNull { it.opcode == Opcode.SPUT_OBJECT }
+        ?.getReference<FieldReference>()
+        ?: throw PatchException("NewX compose icon field missing")
+}
 
 /** Every place that constructs [type], with the byte that picks the lambda's switch arm. */
 /** The single literal that reaches [register] at [index], following moves; null if it can vary. */
@@ -204,12 +213,7 @@ val classicComposeQuillPatch = patch(
         rebootApp = true)
 
     execute {
-        val catalog = requireExactlyOne("NewX compose icon catalog", ComposeIconCatalogFingerprint.scopedMatchAll())
-        val literalIndex = catalog.instructionMatches.first().index
-        val iconField = catalog.method.instructions.drop(literalIndex)
-            .firstOrNull { it.opcode == Opcode.SPUT_OBJECT }
-            ?.getReference<FieldReference>()
-            ?: throw PatchException("NewX compose icon field missing")
+        val iconField = resolveComposeIconField()
 
         // R8 moves these composables between unrelated classes on every build, so select them by
         // the label they set and the icon they load. The shared plus icon stays stock elsewhere.

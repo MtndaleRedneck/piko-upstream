@@ -17,6 +17,11 @@ public final class FullGlassComposePaint {
 
     private FullGlassComposePaint() {}
 
+    /** The draw scope's size getter, set by the patch. */
+    private static String sizeName() {
+        return "b";
+    }
+
     static float width(float slot, float height, float density) {
         if (!Float.isFinite(slot) || !Float.isFinite(height) || !Float.isFinite(density)
                 || slot <= 0 || height <= 0 || density <= 0) return 0f;
@@ -39,14 +44,22 @@ public final class FullGlassComposePaint {
         try {
             ClassLoader loader = item.getClass().getClassLoader();
             Class<?> draw = Class.forName("androidx.compose.ui.graphics.drawscope.d", false, loader);
-            Class<?> contentDraw = Class.forName("androidx.compose.ui.node.k0", false, loader);
-            Class<?> style = Class.forName("androidx.compose.ui.graphics.drawscope.e", false, loader);
-            Class<?> densityType = Class.forName("androidx.compose.ui.unit.c", false, loader);
-            Method bounds = draw.getMethod("b");
-            Method px = densityType.getMethod("f1", float.class);
-            Method content = contentDraw.getMethod("a");
-            Method roundRect = draw.getMethod("F", draw, long.class, long.class, long.class, long.class,
-                    style, float.class, int.class, int.class);
+            Method bounds = draw.getMethod(sizeName());
+            Method found = null;
+            // The static rounded rectangle helper is renamed between builds; its shape is not.
+            for (Method method : draw.getMethods()) {
+                Class<?>[] types = method.getParameterTypes();
+                if (java.lang.reflect.Modifier.isStatic(method.getModifiers()) && types.length == 9 && types[0] == draw
+                        && types[1] == long.class && types[2] == long.class && types[3] == long.class
+                        && types[4] == long.class && types[6] == float.class && types[7] == int.class
+                        && types[8] == int.class) {
+                    if (found != null) return null;
+                    found = method;
+                }
+            }
+            if (found == null) return null;
+            Method roundRect = found;
+            float density = android.content.res.Resources.getSystem().getDisplayMetrics().density;
             Object unit = Class.forName("kotlin.Unit", false, loader).getField("a").get(null);
             if (unit == null) return null;
             Function1<Object, Object> painter = target -> {
@@ -54,7 +67,6 @@ public final class FullGlassComposePaint {
                     long size = (Long) bounds.invoke(target);
                     float slot = Float.intBitsToFloat((int) (size >>> 32));
                     float height = Float.intBitsToFloat((int) size);
-                    float density = (Float) px.invoke(target, 1f);
                     float paintedWidth = width(slot, height, density);
                     if (paintedWidth > 0) {
                         roundRect.invoke(null, target, ClassicComposeIcon.fullGlassBackground(composeIcon, BLUE),
@@ -65,14 +77,14 @@ public final class FullGlassComposePaint {
                     // The standard-size vector remains available if the widening paint can't run.
                 }
                 try {
-                    content.invoke(target);
+                    target.getClass().getMethod("a").invoke(target);
                 } catch (InvocationTargetException error) {
                     // A native drawing failure is still a native drawing failure.
                     Throwable cause = error.getCause();
                     if (cause instanceof RuntimeException failure) throw failure;
                     if (cause instanceof Error failure) throw failure;
                     throw new IllegalStateException(cause);
-                } catch (IllegalAccessException error) {
+                } catch (IllegalAccessException | NoSuchMethodException error) {
                     throw new IllegalStateException(error);
                 }
                 return unit;
