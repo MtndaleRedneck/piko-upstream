@@ -71,7 +71,7 @@ public final class GlassPostChrome {
             // This is the caller's successful return, including a legitimate native skip.
             // A route-only change can update the existing mounted owner after commit without
             // forcing the child to run or modifying its Compose input masks.
-            a.sideEffect.invoke(null, scope.composer, (Function0<Object>) () -> {
+            SideEffects.run(a.sideEffect, scope.composer, (Function0<Object>) () -> {
                 synchronized (STATES) {
                     Object behavior = scope.bound;
                     if (behavior != null) {
@@ -166,7 +166,7 @@ public final class GlassPostChrome {
             Class<?> state = newState.getReturnType();
             read = state.getMethod("getValue");
             write = state.getMethod("setValue", Object.class);
-            sideEffect = effects.getMethod(effect[1], composer, Function0.class);
+            sideEffect = SideEffects.resolve(effects, effect[1], composer);
             Class<?> progress = Class.forName(animationStateName, false, loader);
             progressValue = progress.getDeclaredField(valueFieldName);
             if (progressValue.getType() != state) throw new NoSuchFieldException("Glass animation progress");

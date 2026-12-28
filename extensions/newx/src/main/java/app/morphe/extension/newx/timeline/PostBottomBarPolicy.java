@@ -32,6 +32,28 @@ public final class PostBottomBarPolicy {
         if (PatchPathDiagnostics.isRecording()) PatchPathDiagnostics.regularPostBottomBar(post, stockHidden, chosen);
         return chosen;
     }
+    /*
+     * Older glass bars have no animation to take over, so the same rule is applied to their argument.
+     * The host has no free registers there: the route and the flag arrive in separate calls made
+     * back to back on the UI thread.
+     */
+    private static Object notedRoute;
+
+    public static void noteRoute(Object route) {
+        notedRoute = route;
+    }
+
+    public static boolean glass(boolean stockHidden) {
+        Object route = notedRoute;
+        notedRoute = null;
+        return hide(stockHidden, isPost(route), ReverseBarAutoHide.enabled(), true, GlassChoice.ENABLED);
+    }
+
+    /** Clears Compose's "already compared" bits of the glass bar's fourth parameter. */
+    public static int recheckHidden(int changed) {
+        return changed & ~0x1C00;
+    }
+
     static boolean glassEnabled() {
         return SettingsRegistry.isLoaded() && (ReverseBarAutoHide.enabled() || GlassChoice.ENABLED);
     }

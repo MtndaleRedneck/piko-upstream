@@ -1,5 +1,6 @@
 package app.crimera.patches.newx.timeline
 
+import app.crimera.patches.newx.utils.Constants.COMPATIBILITY_NEW_X
 import com.android.tools.smali.dexlib2.AccessFlags
 import app.morphe.patcher.patch.classDefByOrNull
 import app.crimera.bytecode.RegisterLimit
@@ -22,9 +23,6 @@ import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
-import app.morphe.patcher.patch.ApkFileType
-import app.morphe.patcher.patch.AppTarget
-import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.getReference
@@ -49,10 +47,7 @@ val reverseBarAutoHidePatch = patch(
     default = true,
 ) {
     unsupportedOnMount(default = true)
-    compatibleWith(Compatibility(
-        name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM,
-        appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29), AppTarget(version = "12.54.3-prod.01", minSdk = 29)),
-    ))
+    compatibleWith(COMPATIBILITY_NEW_X)
     category("Experimental")
     dependsOn(postBottomBarPolicyPatch)
     newXToggle(
@@ -205,9 +200,10 @@ val reverseBarAutoHidePatch = patch(
         classDefForEach { owner ->
             owner.methods.forEach { method ->
                 val types = method.parameterTypes.map(CharSequence::toString)
-                if (method.returnType == "V" && types.size == 7 && types.drop(2) == listOf(
+                // Older builds add a second Compose flags word at the end.
+                if (method.returnType == "V" && types.size in 7..8 && types.subList(2, 7) == listOf(
                         "Z", "Landroidx/compose/ui/Modifier;", "Lkotlin/jvm/functions/Function1;", COMPOSER, "I",
-                    ) && method.body().any { it.isBehaviorCast() }
+                    ) && types.drop(7).all { it == "I" } && method.body().any { it.isBehaviorCast() }
                 ) homeOwners += owner to method
             }
         }

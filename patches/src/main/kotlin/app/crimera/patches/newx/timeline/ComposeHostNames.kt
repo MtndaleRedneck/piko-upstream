@@ -213,14 +213,16 @@ internal fun resolveSnapshotState(): SnapshotState {
 
 /** SideEffect(effect, composer), as "class|method". Its delegating overload is skipped. */
 internal fun resolveSideEffect(): String {
+    // Older runtimes take the effect first and the composer second.
     val signature = listOf("Landroidx/compose/runtime/Composer;", "Lkotlin/jvm/functions/Function0;")
+    val signatures = listOf(signature, signature.reversed())
     val matches = mutableListOf<Method>()
     classDefForEach { owner ->
         if (!owner.type.startsWith(RUNTIME)) return@classDefForEach
         owner.methods.filter { method ->
             AccessFlags.STATIC.isSet(method.accessFlags) && method.returnType == "V" &&
-                method.parameterTypes.map(CharSequence::toString) == signature &&
-                method.calls().none { it.returnType == "V" && it.parameterTypes.map(CharSequence::toString) == signature }
+                method.parameterTypes.map(CharSequence::toString) in signatures &&
+                method.calls().none { it.returnType == "V" && it.parameterTypes.map(CharSequence::toString) in signatures }
         }.forEach { matches += it }
     }
     val effect = requireExactlyOne("Compose SideEffect", matches)

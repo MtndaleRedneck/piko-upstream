@@ -12,11 +12,10 @@ import app.crimera.patches.newx.settings.Categories
 import app.crimera.patches.newx.settings.newXToggle
 import app.crimera.patches.newx.utils.unsupportedOnMount
 import app.crimera.patches.settings.settingStrings
+import app.crimera.patches.newx.utils.Constants.COMPATIBILITY_NEW_X
 import app.morphe.patcher.Fingerprint
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
-import app.morphe.patcher.patch.ApkFileType
-import app.morphe.patcher.patch.AppTarget
-import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.classDefBy
@@ -121,8 +120,40 @@ internal val postBottomBarPolicyPatch = patch(default = false) {
                 Triple(callSite, -1, register(parameters.lastIndex - 1))
             } else Triple(callSite, register(argument), -1)
         }
+        // Older builds drive the glass bar's visibility with animate*AsState and have no
+        // Animatable progress to take over, so there the hidden argument is decided at the call.
+        val snapshot = resolveSnapshotState()
+        val animatedGlass = Fingerprint(
+            definingClass = GLASS_HOST, returnType = "V",
+            custom = { method, _ ->
+                method.parameterTypes.firstOrNull()?.toString() == "Lkotlin/jvm/functions/Function3;"
+            },
+        ).scopedMatchAll().any { match ->
+            match.method.instructions.any {
+                val ref = it.getReference<FieldReference>()
+                it.opcode == Opcode.IGET_OBJECT && ref?.type == snapshot.animationState &&
+                    ref.definingClass.startsWith("Landroidx/compose/animation/core/")
+            }
+        }
         for ((site, register, composer) in targets.sortedByDescending { it.first }) {
-            if (composer >= 0) {
+            if (composer >= 0 && !animatedGlass) {
+                val call = host.instructions[site] as Instruction3rc
+                val parameters = call.getReference<MethodReference>()!!.parameterTypes.map(CharSequence::toString)
+                fun slot(index: Int) = call.startRegister + parameters.take(index).sumOf {
+                    if (it == "J" || it == "D") 2 else 1 as Int
+                }
+                val hidden = slot(3)
+                // Parameter 3's "already compared" bits, so the bar re-reads the value it now gets.
+                val changed = slot(parameters.lastIndex)
+                // The host is out of free registers here, so each call passes one register as a range.
+                host.addInstructions(site, """
+                    invoke-static/range {v$route .. v$route}, $POLICY->noteRoute(Ljava/lang/Object;)V
+                    invoke-static/range {v$hidden .. v$hidden}, $POLICY->glass(Z)Z
+                    move-result v$hidden
+                    invoke-static/range {v$changed .. v$changed}, $POLICY->recheckHidden(I)I
+                    move-result v$changed
+                """.trimIndent())
+            } else if (composer >= 0) {
                 // Scope the override to the real Main Tabs caller, not every use of glass.
                 // Preserve all arguments, including the stock Compose default/changed mask.
                 host.insertHook(index = site + 1, relocateBranchTargets = false) {
@@ -138,6 +169,22 @@ internal val postBottomBarPolicyPatch = patch(default = false) {
                 }
             }
         }
+        if (!animatedGlass) {
+            val destination = requireExactlyOne("NewX active destination description", classDefBy(ACTIVE_DESTINATION)
+                .methods.filter { it.name == "toString" && it.parameterTypes.isEmpty() })
+                .fieldForToStringLabel("SideColumnScreen(destination=").name
+            SettingsRegistrationState.inject {
+                val first = scratchRegister(RegisterLimit.FOUR_BIT)
+                val second = scratchRegister(RegisterLimit.FOUR_BIT)
+                constClass(first, ACTIVE_DESTINATION); constClass(second, postDestination)
+                invokeStatic(methodReference("$POLICY->registerDestinations(Ljava/lang/Class;Ljava/lang/Class;)V"),
+                    first, second)
+                constString(first, destination)
+                invokeStatic(methodReference("$POLICY->registerDestinationField(Ljava/lang/String;)V"), first)
+            }
+            return@execute
+        }
+
         val glassMatch = requireExactlyOne("NewX remembered glass visibility owner", Fingerprint(
             definingClass = GLASS_HOST, returnType = "V",
             custom = { method, _ ->
@@ -158,7 +205,6 @@ internal val postBottomBarPolicyPatch = patch(default = false) {
                 } == true
         })
         val GLASS_VISIBILITY = requireNotNull(glassCode[castAt].getReference<TypeReference>()).type
-        val snapshot = resolveSnapshotState()
         val animationState = snapshot.animationState
         val stateFactory = snapshot.factory
         val behavior = (glassCode[castAt] as OneRegisterInstruction).registerA
@@ -257,10 +303,7 @@ val hideGlassBarOnPostPatch = patch(
     default = true,
 ) {
     unsupportedOnMount(default = true)
-    compatibleWith(Compatibility(
-        name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM,
-        appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29), AppTarget(version = "12.54.3-prod.01", minSdk = 29)),
-    ))
+    compatibleWith(COMPATIBILITY_NEW_X)
     category("Experimental")
     dependsOn(postBottomBarPolicyPatch)
     newXToggle(

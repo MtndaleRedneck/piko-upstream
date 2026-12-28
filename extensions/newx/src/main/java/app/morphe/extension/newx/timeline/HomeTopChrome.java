@@ -55,7 +55,7 @@ public final class HomeTopChrome {
             // and a native layout writer can otherwise feed the change back into this callback.
             Object key = observer;
             Access resolved = a;
-            a.sideEffect.invoke(null, composer, (Function0<Object>) () -> {
+            SideEffects.run(a.sideEffect, composer, (Function0<Object>) () -> {
                 if (!failed) {
                     try {
                         Binding binding;
@@ -181,7 +181,7 @@ public final class HomeTopChrome {
             heightLimit = field(state, names[5]);
             collapsedFraction = state.getMethod(names[6]);
             setHeightOffset = state.getMethod(names[7], float.class);
-            sideEffect = effects.getMethod(names[9], composerType, Function0.class);
+            sideEffect = SideEffects.resolve(effects, names[9], composerType);
         }
 
         Object controller(Object provider) throws ReflectiveOperationException {
