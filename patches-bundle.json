@@ -1,7 +1,7 @@
 {
-  "version": "3.13.0-dev.4-ui.65",
-  "created_at": "2026-12-27T23:57:25Z",
-  "description": "Diagonal swipes no longer open the side menu. A nearly flat swipe or your profile picture still does, and there is a setting to turn this off.",
-  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.13.0-dev.4-ui.65/patches-3.13.0-dev.4-ui.65.mpp",
-  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.13.0-dev.4-ui.65"
+  "version": "3.13.0-dev.4-ui.66",
+  "created_at": "2026-12-28T01:23:49Z",
+  "description": "Now supports X 12.54.3, and 12.53.0 still works. On 12.54.3 the Dim, Charcoal, light background and Material You accent choices are on the Appearance screen in X settings. Also brings in the latest upstream fixes and additions.",
+  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.13.0-dev.4-ui.66/patches-3.13.0-dev.4-ui.66.mpp",
+  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.13.0-dev.4-ui.66"
 }
