@@ -1,5 +1,6 @@
 package app.crimera.patches.newx.timeline
 
+import app.crimera.patches.newx.utils.Constants.COMPATIBILITY_NEW_X
 import app.crimera.patches.common.requireExactlyOne
 import app.crimera.bytecode.RegisterLimit
 import app.crimera.bytecode.Target
@@ -17,9 +18,6 @@ import app.crimera.patches.settings.settingStrings
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.fieldAccess
-import app.morphe.patcher.patch.ApkFileType
-import app.morphe.patcher.patch.AppTarget
-import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.string
@@ -63,15 +61,7 @@ val disableHomeBottomTabRetapPatch = patch(
     default = true,
 ) {
     unsupportedOnMount(default = true)
-    compatibleWith(
-        Compatibility(
-            name = "NewX",
-            packageName = "com.twitter.android",
-            apkFileType = ApkFileType.APKM,
-            appIconColor = 0x000000,
-            targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29), AppTarget(version = "12.54.3-prod.01", minSdk = 29)),
-        ),
-    )
+    compatibleWith(COMPATIBILITY_NEW_X)
     category("Experimental")
     dependsOn(classicDeviceDiagnosticsPatch)
 

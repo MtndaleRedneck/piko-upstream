@@ -5,6 +5,7 @@
  */
 package app.crimera.patches.newx.misc.drawer
 
+import app.crimera.patches.newx.utils.Constants.COMPATIBILITY_NEW_X
 import app.crimera.bytecode.insertHook
 import app.crimera.patches.common.requireExactlyOne
 import app.crimera.patches.common.scopedMatchAll
@@ -45,7 +46,7 @@ val drawerSwipeGuardPatch = patch(
     unsupportedOnMount(default = true)
     compatibleWith(Compatibility(
         name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM, appIconColor = 0x000000,
-        targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 32), AppTarget(version = "12.54.3-prod.01", minSdk = 32)),
+        targets = COMPATIBILITY_NEW_X.targets.map { AppTarget(version = it.version, minSdk = 32) },
     ))
     newXToggle(
         id = "newx.navigation.block_diagonal_drawer_swipes", category = Categories.NAVIGATION,

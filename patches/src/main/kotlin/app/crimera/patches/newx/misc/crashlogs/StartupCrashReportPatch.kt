@@ -1,5 +1,6 @@
 package app.crimera.patches.newx.misc.crashlogs
 
+import app.crimera.patches.newx.utils.Constants.COMPATIBILITY_NEW_X
 import app.crimera.bytecode.insertHook
 import app.crimera.bytecode.methodReference
 import app.crimera.patches.common.requireExactlyOne
@@ -13,9 +14,6 @@ import app.crimera.patches.newx.utils.DetachedNewXMethodBatch
 import app.crimera.patches.newx.utils.unsupportedOnMount
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
-import app.morphe.patcher.patch.ApkFileType
-import app.morphe.patcher.patch.AppTarget
-import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.util.getReference
@@ -36,10 +34,7 @@ val startupCrashReportPatch = patch(
     default = true,
 ) {
     unsupportedOnMount(default = true)
-    compatibleWith(Compatibility(
-        name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM,
-        appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29)),
-    ))
+    compatibleWith(COMPATIBILITY_NEW_X)
     category("Experimental")
     dependsOn(newXExtensionPatch)
 
