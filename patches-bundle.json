@@ -1,7 +1,7 @@
 {
-  "version": "3.13.0-dev.4-ui.77",
-  "created_at": "2026-12-28T17:39:51Z",
-  "description": "Hiding the glass bar in posts and reverse bar auto-hide now work on older supported app versions too.",
-  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.13.0-dev.4-ui.77/patches-3.13.0-dev.4-ui.77.mpp",
-  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.13.0-dev.4-ui.77"
+  "version": "3.13.0-dev.4-ui.78",
+  "created_at": "2026-12-28T19:36:55Z",
+  "description": "Restore scrollbar, and keeping your place on \"Show more posts\", now work on older supported app versions too. Supported X versions: 12.48.1, 12.49.0, 12.50.0, 12.53.0, and 12.54.3. This build was checked by automated patching only, not tried on a phone.",
+  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.13.0-dev.4-ui.78/patches-3.13.0-dev.4-ui.78.mpp",
+  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.13.0-dev.4-ui.78"
 }
