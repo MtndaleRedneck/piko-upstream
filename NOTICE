@@ -28,3 +28,12 @@ Licensed under the Apache License, Version 2.0. The full license text is in
 extensions/instagram/src/main/java/app/morphe/extension/instagram/theme/mcu/LICENSE.
 The patch bundle includes it at licenses/material-color-utilities/LICENSE.
 These files are not covered by the GPLv3 terms of the rest of this project.
+
+=============
+
+Third-party code: x-swipe-patch
+-------------------------------
+
+DrawerSwipeGuardPatch.kt, DrawerSwipeGuard.java and DrawerSwipeAngle.java are adapted from
+the side menu swipe guard in x-swipe-patch (https://github.com/richomeless/x-swipe-patch),
+licensed under GPL-3.0. They were modified by piko on 2026-12-27.
