@@ -1,5 +1,10 @@
 package app.crimera.patches.newx.misc.customsharingdomain
 
+import com.android.tools.smali.dexlib2.iface.reference.StringReference
+import com.android.tools.smali.dexlib2.iface.Method
+import app.morphe.patcher.patch.classDefForEach
+import app.morphe.patcher.patch.classDefBy
+import app.morphe.patcher.patch.mutableClassDefBy
 import app.crimera.bytecode.RegisterLimit
 import app.crimera.bytecode.Target
 import app.crimera.bytecode.fieldReference
@@ -36,24 +41,80 @@ import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 
-// X renames the presenter each build; it is resolved from its share launcher field.
-private var PRESENTER = ""
-private const val MENU = "Lcom/x/share/api/b;"
-private const val POST = "Lcom/x/share/api/e;"
-private const val ITEM = "Lcom/x/share/api/i;"
-private const val ARGS = "Lcom/x/share/api/m;"
-private const val SCRIBE = "Lcom/x/models/scribe/c;"
-private const val SHARER = "Lcom/x/share/impl/s;"
-private const val NATIVE_ARGS = "$ARGS-><init>($ITEM$SCRIBE)V"
-private const val NATIVE_SHARE = "$SHARER->b($ARGS)V"
-private const val MENU_ARGS = "$MENU-><init>($ITEM${SCRIBE}Lcom/x/share/api/a;Lcom/x/share/api/k;I)V"
-private val STOCK_SHARER_FIELD get() = "$PRESENTER->p:Lcom/x/share/api/n;"
-private val STOCK_SCRIBE_FIELD get() = "$PRESENTER->f:$SCRIBE"
-private val STOCK_MENU_PROVIDER get() = "$PRESENTER->l:Lkotlin/jvm/functions/Function0;"
-private const val POST_ARGS = "$POST-><init>(Lcom/x/models/f6;Ljava/lang/String;Lcom/x/scribing/g;)V"
+/**
+ * The native share types, all found on the build being patched: the payloads by the names X's own
+ * toString prints, everything else from how the stock post menu uses them.
+ */
+private class ShareTypes(
+    val presenter: String, val menu: String, val post: String, val item: String, val args: String,
+    val scribe: String, val sharer: String, val menuArgs: String, val postArgs: String,
+    val nativeArgs: String, val nativeShare: String, val sharerField: String, val scribeField: String,
+)
 
-// Model and scribing class names are reassigned per X build; owners and arity stay.
-private fun String.stableShape() = replace(Regex("Lcom/x/(models|scribing)/[a-z][0-9a-z]?;"), "L?;")
+private lateinit var types: ShareTypes
+
+private fun shareType(label: String): ClassDef {
+    val matches = mutableListOf<ClassDef>()
+    classDefForEach { classDef ->
+        if (!classDef.type.startsWith("Lcom/x/share/")) return@classDefForEach
+        if (classDef.methods.any { method ->
+                method.name == "toString" && method.implementation?.instructions?.any {
+                    it.getReference<StringReference>()?.string?.startsWith(label) == true
+                } == true
+            }
+        ) matches += classDef
+    }
+    return requireExactlyOne("NewX share type printing $label", matches)
+}
+
+private fun Method.calls() = implementation?.instructions?.mapNotNull { it.getReference<MethodReference>() }.orEmpty()
+
+private fun resolveShareTypes(): Pair<ClassDef, Method> {
+    val menu = shareType("ShareArgs(shareItem=").type
+    val args = shareType("SystemShareArgs(shareItem=").type
+    val postClass = shareType("SharePost(post=")
+    val post = postClass.type
+    val item = requireExactlyOne("NewX share item interface", postClass.interfaces)
+    val dispatchers = mutableListOf<Pair<ClassDef, Method>>()
+    classDefForEach { classDef ->
+        if (!classDef.type.startsWith("Lcom/x/inlineactionbar/")) return@classDefForEach
+        classDef.methods.forEach { method ->
+            val built = method.calls().filter { it.name == "<init>" }.map { it.definingClass }.toSet()
+            if (menu in built && args in built && post in built) dispatchers += classDef to method
+        }
+    }
+    val (owner, method) = requireExactlyOne("NewX post action dispatcher", dispatchers)
+    val presenter = owner.type
+    if (method.parameterTypes.firstOrNull()?.toString() != presenter) {
+        throw PatchException("NewX post action dispatcher no longer receives its presenter")
+    }
+    val calls = method.calls()
+    fun constructorOf(type: String, label: String, filter: (MethodReference) -> Boolean = { true }) =
+        requireExactlyOne(label, calls.filter { it.definingClass == type && it.name == "<init>" && filter(it) }
+            .map { it.toString() }.distinct())
+    val nativeArgs = constructorOf(args, "NewX system share payload constructor")
+    val menuArgs = constructorOf(menu, "NewX share menu payload constructor")
+    val postArgs = constructorOf(post, "NewX share post item constructor")
+    val nativeParameters = calls.first { it.toString() == nativeArgs }.parameterTypes.map(CharSequence::toString)
+    if (nativeParameters.size != 2 || nativeParameters[0] != item) {
+        throw PatchException("NewX system share payload constructor changed")
+    }
+    val scribe = nativeParameters[1]
+    val share = requireExactlyOne("NewX system share launch", calls.filter {
+        it.returnType == "V" && it.parameterTypes.map(CharSequence::toString) == listOf(args)
+    }.distinctBy { it.toString() })
+    val sharer = share.definingClass
+    val accepted = setOf(sharer) + classDefBy(sharer).interfaces
+    val sharerField = requireExactlyOne("NewX share launcher field", owner.fields.filter {
+        !AccessFlags.STATIC.isSet(it.accessFlags) && it.type in accepted
+    }).toString()
+    val scribeField = requireExactlyOne("NewX share metadata field", owner.fields.filter {
+        !AccessFlags.STATIC.isSet(it.accessFlags) && it.type == scribe
+    }).toString()
+    types = ShareTypes(presenter, menu, post, item, args, scribe, sharer, menuArgs, postArgs,
+        nativeArgs, share.toString(), sharerField, scribeField)
+    return owner to method
+}
 
 @Suppress("unused")
 val newXDirectSystemSharePatch = patch(
@@ -75,28 +136,16 @@ val newXDirectSystemSharePatch = patch(
     )
 
     execute {
-        PRESENTER = requireExactlyOne("NewX post action presenter", Fingerprint(
-            definingClass = "Lcom/x/inlineactionbar/",
-            custom = { _, classDef ->
-                classDef.fields.any { it.name == "p" && it.type == "Lcom/x/share/api/n;" } &&
-                    classDef.fields.any { it.name == "f" && it.type == SCRIBE }
-            },
-        ).scopedMatchAll().distinctBy { it.originalClassDef.type }).originalClassDef.type
-        val handler = requireExactlyOne("NewX post action dispatcher", Fingerprint(
-            definingClass = PRESENTER, name = "d", returnType = "V",
-            parameters = listOf(PRESENTER, "Lcom/x/inlineactionbar/", "Lkotlinx/coroutines/",
-                "Ljava/lang/String;", "Z", "Lcom/x/inlineactionbar/", "Landroidx/compose/runtime/",
-                "Landroidx/compose/runtime/", "Landroidx/compose/runtime/", "Lcom/x/inlineactionbar/"),
-        ).scopedMatchAll())
-        val method = handler.method
-        val plan = resolveDirectSharePlan(method, handler.originalClassDef)
+        val (owner, dispatcher) = resolveShareTypes()
+        val method = mutableClassDefBy(owner).methods.single { it.toString() == dispatcher.toString() }
+        val plan = resolveDirectSharePlan(method, owner)
         // The metadata comes from stock's live snapshot. The same presenter's constructor-only
         // launcher field is read again because the menu arm can reuse the snapshot register.
         // Off and unsupported launchers continue directly to the original menu.
-        handler.classDef.editDetachedMethod(method) { draft ->
+        mutableClassDefBy(owner).editDetachedMethod(method) { draft ->
             draft.insertHook(
                 plan.index,
-                excludedRegisters = listOf(1, 3, plan.scribe),
+                excludedRegisters = listOf(plan.presenter, plan.post, plan.scribe),
                 relocateBranchTargets = false,
             ) {
                 val launcher = scratchRegister(RegisterLimit.FOUR_BIT)
@@ -106,55 +155,61 @@ val newXDirectSystemSharePatch = patch(
                 invokeStatic(methodReference("$SETTINGS_REGISTRY_DESCRIPTOR->getBooleanOrDefault(Ljava/lang/String;)Z"), launcher)
                 moveResult(launcher, "Z")
                 ifEqz(launcher, Target.Original)
-                iget(launcher, 1, fieldReference(STOCK_SHARER_FIELD))
-                instanceOf(meta, launcher, SHARER)
+                iget(launcher, plan.presenter, fieldReference(types.sharerField))
+                instanceOf(meta, launcher, types.sharer)
                 ifEqz(meta, Target.Original)
-                checkCast(launcher, SHARER)
-                move(meta, plan.scribe, SCRIBE)
-                newInstance(args, ARGS)
-                invokeDirect(methodReference(NATIVE_ARGS), args, 3, meta)
-                invokeVirtual(methodReference(NATIVE_SHARE), launcher, args)
+                checkCast(launcher, types.sharer)
+                move(meta, plan.scribe, types.scribe)
+                newInstance(args, types.args)
+                invokeDirect(methodReference(types.nativeArgs), args, plan.post, meta)
+                invokeVirtual(methodReference(types.nativeShare), launcher, args)
                 returnVoid()
             }
         }
     }
 }
 
-private data class DirectSharePlan(val index: Int, val scribe: Int)
+private data class DirectSharePlan(val index: Int, val presenter: Int, val post: Int, val scribe: Int)
 
 /** Resolve the complete native route before opening the edit. No selection or compatibility broadening. */
 private fun resolveDirectSharePlan(method: MutableMethod, owner: ClassDef): DirectSharePlan {
     val body = method.instructions
     fun calls(signature: String) = body.indices.filter {
-        body[it].getReference<MethodReference>()?.toString()?.stableShape() == signature.stableShape()
+        body[it].getReference<MethodReference>()?.toString() == signature
     }
-    val menu = requireExactlyOne("NewX stock post menu payload", calls(MENU_ARGS))
-    val nativeArgs = requireExactlyOne("NewX stock system sharing payload", calls(NATIVE_ARGS))
-    val nativeShare = requireExactlyOne("NewX stock system share launch", calls(NATIVE_SHARE))
+    val menu = requireExactlyOne("NewX stock post menu payload", calls(types.menuArgs))
+    val nativeArgs = requireExactlyOne("NewX stock system sharing payload", calls(types.nativeArgs))
+    val nativeShare = requireExactlyOne("NewX stock system share launch", calls(types.nativeShare))
     val menuStart = requireExactlyOne("NewX normal share menu allocation", (0 until menu).filter {
-        body[it].opcode == Opcode.NEW_INSTANCE && body[it].getReference<TypeReference>()?.type == MENU
+        body[it].opcode == Opcode.NEW_INSTANCE && body[it].getReference<TypeReference>()?.type == types.menu
     })
-    val post = requireExactlyOne("NewX validated post share item", calls(POST_ARGS).filter { it in (menuStart + 1) until menu })
+    val post = requireExactlyOne("NewX validated post share item", calls(types.postArgs).filter { it in (menuStart + 1) until menu })
     val gate = requireExactlyOne("NewX post permission check", (0 until menuStart).filter {
-        body[it].getReference<MethodReference>()?.toString()?.stableShape() ==
-            "Lcom/x/subsystem/limitedactions/b;->a(Lcom/x/models/q6;Lcom/x/models/y5;)Lcom/x/models/limitedactions/c;".stableShape()
+        body[it].getReference<MethodReference>()?.let { check ->
+            check.definingClass.startsWith("Lcom/x/subsystem/limitedactions/") && check.parameterTypes.size == 2 &&
+                check.returnType.startsWith("Lcom/x/models/limitedactions/")
+        } == true
     })
     val original = body[post + 1] as? TwoRegisterInstruction
     if (!(gate < menuStart && post < menu && menu < nativeArgs && nativeArgs < nativeShare) ||
-        original?.opcode != Opcode.IGET_OBJECT || original.registerB != 1 ||
-        original.getReference<FieldReference>()?.toString() != STOCK_MENU_PROVIDER ||
+        original?.opcode != Opcode.IGET_OBJECT ||         original.getReference<FieldReference>()?.let {
+            it.definingClass == types.presenter && it.type == "Lkotlin/jvm/functions/Function0;"
+        } != true ||
         body[post].opcode != Opcode.INVOKE_DIRECT ||
         !sameNativeDispatchOperands(body, nativeArgs, nativeShare) ||
         method.implementation?.tryBlocks?.isEmpty() != true ||
         !method.hasOnlyFallThroughInto(post + 1) ||
-        body[post].registersUsed.firstOrNull() != 3) {
+        body[post].registersUsed.isEmpty()) {
         throw PatchException("NewX normal post sharing branch no longer matches the verified target")
     }
+    // Register allocation differs between builds; read it from the stock instructions.
+    val presenterRegister = original.registerB
+    val postRegister = body[post].registersUsed.first()
     val menuRegisters = body[menu].registersUsed.toList()
     val nativeRegisters = body[nativeArgs].registersUsed.toList()
     val dispatchRegisters = body[nativeShare].registersUsed.toList()
-    if (menuRegisters.size != 6 || nativeRegisters.size != 3 || dispatchRegisters.size != 2 ||
-        !method.provesParameterValue(post + 1, 1, method.p0Register)
+    if (menuRegisters.size != (method.instructions[menu].getReference<MethodReference>()!!.parameterTypes.size + 1) || nativeRegisters.size != 3 || dispatchRegisters.size != 2 ||
+        !method.provesParameterValue(post + 1, presenterRegister, method.p0Register)
     ) throw PatchException("NewX share call operands or presenter origin changed")
 
     fun proveAllocation(type: String, start: Int, constructor: Int, receiver: Int): Int {
@@ -169,12 +224,12 @@ private fun resolveDirectSharePlan(method: MutableMethod, owner: ClassDef): Dire
     }
     // Both the original post menu and the existing native system-share arm must consume their own
     // initialized stock Post item. Do not accept an alias that only matches on one incoming edge.
-    val normalPost = proveAllocation(POST, menuStart + 1, post, 3)
-    val nativePostCtor = requireExactlyOne("NewX native system-share post item", calls(POST_ARGS).filter {
+    val normalPost = proveAllocation(types.post, menuStart + 1, post, postRegister)
+    val nativePostCtor = requireExactlyOne("NewX native system-share post item", calls(types.postArgs).filter {
         it in (menu + 1) until nativeArgs
     })
-    val nativePost = proveAllocation(POST, menu + 1, nativePostCtor, nativeRegisters[1])
-    val nativePayload = proveAllocation(ARGS, menu + 1, nativeArgs, nativeRegisters[0])
+    val nativePost = proveAllocation(types.post, menu + 1, nativePostCtor, nativeRegisters[1])
+    val nativePayload = proveAllocation(types.args, menu + 1, nativeArgs, nativeRegisters[0])
     fun provePresenterField(field: String, sites: List<Pair<Int, Int>>): Boolean {
         val candidates = (0 until menuStart).filter { i ->
             val read = body[i] as? TwoRegisterInstruction
@@ -194,8 +249,8 @@ private fun resolveDirectSharePlan(method: MutableMethod, owner: ClassDef): Dire
     val edges = method.controlFlowSuccessors() ?: throw PatchException("Cannot decode stock Share flow")
     if (body[nativePostCtor].opcode != Opcode.INVOKE_DIRECT ||
         body[nativePostCtor].registersUsed.firstOrNull() != nativeRegisters[1] ||
-        !method.provesValueFromInstruction(normalPost, 3, post + 1, 3) ||
-        !method.provesValueFromInstruction(normalPost, 3, menu, menuRegisters[1]) ||
+        !method.provesValueFromInstruction(normalPost, postRegister, post + 1, postRegister) ||
+        !method.provesValueFromInstruction(normalPost, postRegister, menu, menuRegisters[1]) ||
         !method.provesValueFromInstruction(nativePost, nativeRegisters[1], nativeArgs, nativeRegisters[1]) ||
         !method.provesValueFromInstruction(nativePayload, nativeRegisters[0], nativeShare, dispatchRegisters[1])
     ) throw PatchException("NewX share operand failed its all-path allocation check")
@@ -208,25 +263,25 @@ private fun resolveDirectSharePlan(method: MutableMethod, owner: ClassDef): Dire
     if (routes.any { (allocation, constructor, use) -> !passesConstructor(edges, allocation, constructor, use) }) {
         throw PatchException("NewX share use can bypass its verified constructor")
     }
-    if (!provePresenterField(STOCK_SCRIBE_FIELD, listOf(post + 1 to menuScribe, menu to menuRegisters[2], nativeArgs to nativeRegisters[2]))) {
+    if (!provePresenterField(types.scribeField, listOf(post + 1 to menuScribe, menu to menuRegisters[2], nativeArgs to nativeRegisters[2]))) {
         throw PatchException("NewX share metadata snapshot failed its all-path check")
     }
-    if (!provePresenterField(STOCK_SHARER_FIELD, listOf(nativeShare to dispatchRegisters[0])) ||
+    if (!provePresenterField(types.sharerField, listOf(nativeShare to dispatchRegisters[0])) ||
         !hasConstructorOnlyLauncher(owner)) {
         throw PatchException("NewX launcher is not the same constructor-initialized presenter field")
     }
-    return DirectSharePlan(post + 1, menuScribe)
+    return DirectSharePlan(post + 1, presenterRegister, postRegister, menuScribe)
 }
 
 /** The single normal initializer stores the final field on this before any call can hand this away. */
 internal fun hasConstructorOnlyLauncher(owner: ClassDef): Boolean {
-    if (owner.type != PRESENTER || owner.superclass != "Ljava/lang/Object;") return false
-    val field = owner.fields.singleOrNull { it.toString() == STOCK_SHARER_FIELD } ?: return false
+    if (owner.type != types.presenter || owner.superclass != "Ljava/lang/Object;") return false
+    val field = owner.fields.singleOrNull { it.toString() == types.sharerField } ?: return false
     if (!AccessFlags.FINAL.isSet(field.accessFlags) || AccessFlags.STATIC.isSet(field.accessFlags)) return false
     val constructor = owner.methods.singleOrNull { it.name == "<init>" } ?: return false
     val stores = owner.methods.flatMap { method ->
         method.implementation?.instructions?.withIndex()?.mapNotNull { (i, insn) ->
-            if (insn.opcode in FIELD_STORES && insn.getReference<FieldReference>()?.toString() == STOCK_SHARER_FIELD) {
+            if (insn.opcode in FIELD_STORES && insn.getReference<FieldReference>()?.toString() == types.sharerField) {
                 method to i
             } else null
         }.orEmpty()
@@ -299,5 +354,5 @@ private fun sameNativeDispatchOperands(body: List<Instruction>, constructor: Int
         copy.opcode in OBJECT_MOVES &&
         copy.registerA == sent[0] && copy.registerB !in args && copy.registerA != copy.registerB &&
         cast.opcode == Opcode.CHECK_CAST && cast.registersUsed.singleOrNull() == sent[0] &&
-        cast.getReference<TypeReference>()?.type == SHARER && continuation.opcode == Opcode.RETURN_VOID
+        cast.getReference<TypeReference>()?.type == types.sharer && continuation.opcode == Opcode.RETURN_VOID
 }
