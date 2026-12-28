@@ -17,6 +17,7 @@ import app.crimera.patches.settings.SettingReadRegisterConstraint
 import app.crimera.patches.settings.injectRead
 import app.crimera.patches.settings.settingStrings
 import app.morphe.patcher.Fingerprint
+import app.morphe.patcher.string
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -47,7 +48,6 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 
 private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
-private const val MEASURER = "Landroidx/compose/foundation/lazy/u;"
 private const val ROWS = "Lapp/morphe/extension/newx/timeline/FollowingScrollbarRows;"
 private const val MODIFIER = "Landroidx/compose/ui/Modifier;"
 private const val DRAW_BLOCK = "Lkotlin/jvm/functions/Function1;"
@@ -303,25 +303,35 @@ val followingTimelineScrollIndicatorPatch = patch(
             definingClass = headerClass.type, name = headerMethod.name, returnType = "V", parameters = headerMethod.types(),
         ).scopedMatchAll())
         val header = batch.draft(headerMatch.classDef, headerMatch.method)
+        // The header's root is the full-width call on its own modifier argument. Registers differ per build.
+        val rootModifier = header.parameterRegister(header.parameterTypes.indexOfFirst { it.toString() == MODIFIER })
+        fun materializeAfter(index: Int): Pair<Int, Instruction35c>? {
+            val result = header.instructions.getOrNull(index + 1) as? OneRegisterInstruction ?: return null
+            if (result.opcode != Opcode.MOVE_RESULT_OBJECT) return null
+            return (index + 2..index + 14).firstNotNullOfOrNull { at ->
+                val call = header.instructions.getOrNull(at) as? Instruction35c
+                val descriptor = "Landroidx/compose/ui/a;->d(Landroidx/compose/runtime/Composer;$MODIFIER)$MODIFIER"
+                call?.takeIf { it.getReference<MethodReference>()?.toString() == descriptor && it.registerD == result.registerA }
+                    ?.let { result.registerA to it }
+            }
+        }
         val fill = requireExactlyOne("NewX full-width Home X header", header.instructions.indices.filter { index ->
-            val result = header.instructions.getOrNull(index + 1) as? OneRegisterInstruction
-            val fillWidth = header.instructions[index].getReference<MethodReference>()
-            result?.registerA == 3 && result.opcode == Opcode.MOVE_RESULT_OBJECT && fillWidth != null &&
-                fillWidth.definingClass.startsWith("Landroidx/compose/foundation/layout/") &&
-                fillWidth.parameterTypes.map(CharSequence::toString) == listOf(MODIFIER, "F") && fillWidth.returnType == MODIFIER
+            val instruction = header.instructions[index]
+            val fillWidth = instruction.getReference<MethodReference>()
+            fillWidth != null && fillWidth.definingClass.startsWith("Landroidx/compose/foundation/layout/") &&
+                fillWidth.parameterTypes.map(CharSequence::toString) == listOf(MODIFIER, "F") &&
+                fillWidth.returnType == MODIFIER && instruction is Instruction35c &&
+                materializeAfter(index) != null &&
+                header.provesParameterValue(index, instruction.registerC, rootModifier)
         })
-        val placedModifier = (header.instructions.getOrNull(fill + 1) as? OneRegisterInstruction)?.registerA
-            ?: throw PatchException("Missing NewX Home header modifier")
-        val materialize = requireExactlyOne("NewX Home header root modifier realization", (fill + 2..fill + 14).mapNotNull { index ->
-            val call = header.instructions.getOrNull(index) as? Instruction35c ?: return@mapNotNull null
-            val descriptor = "Landroidx/compose/ui/a;->d(Landroidx/compose/runtime/Composer;$MODIFIER)$MODIFIER"
-            call.takeIf { it.getReference<MethodReference>()?.toString() == descriptor && it.registerD == placedModifier }
-        })
-        // v10 is the composer in this exact local layout block, not a different scaffold.
-        if (placedModifier != 3 || materialize.registerC != 10) throw PatchException("NewX Home header placement boundary changed")
-        header.insertHook(fill + 2, excludedRegisters = listOf(placedModifier, 10), relocateBranchTargets = false) {
+        val (placedModifier, materialize) = materializeAfter(fill)!!
+        val headerComposer = materialize.registerC
+        if (placedModifier > 15 || headerComposer > 15 || placedModifier == headerComposer) {
+            throw PatchException("NewX Home header placement boundary changed")
+        }
+        header.insertHook(fill + 2, excludedRegisters = listOf(placedModifier, headerComposer), relocateBranchTargets = false) {
             val callback = scratchRegister(RegisterLimit.FOUR_BIT)
-            invokeStatic(methodReference("Lapp/morphe/extension/newx/timeline/FollowingTimelineThumb;->headerPlacement($OBJECT)$DRAW_BLOCK"), 10)
+            invokeStatic(methodReference("Lapp/morphe/extension/newx/timeline/FollowingTimelineThumb;->headerPlacement($OBJECT)$DRAW_BLOCK"), headerComposer)
             moveResult(callback, DRAW_BLOCK)
             ifEqz(callback, Target.Original)
             invokeStatic(methodReference(ON_PLACED), placedModifier, callback)
@@ -340,7 +350,14 @@ val followingTimelineScrollIndicatorPatch = patch(
                 }.forEach { add(owner.type) }
             }
         }.distinct())
-        for ((owner, name, glass) in listOf(Triple(regularBar, "a", false), Triple("Lcom/x/ui/common/glass/c;", "f", true))) {
+        // The glass bar keeps its press label while its class and method are renamed per build.
+        val glassOwner = requireExactlyOne("NewX glass bottom-bar renderer", Fingerprint(
+            definingClass = "Lcom/x/ui/common/glass/", filters = listOf(string("GlassBottomBarPress")),
+        ).scopedMatchAll()).originalMethod.definingClass
+        val glassName = requireExactlyOne("NewX glass bottom navigation", classDefBy(glassOwner).methods.filter { candidate ->
+            candidate.returnType == "V" && candidate.body().any { it.getReference<MethodReference>()?.toString() == ON_PLACED }
+        }.map { it.name }.distinct())
+        for ((owner, name, glass) in listOf(Triple(regularBar, "a", false), Triple(glassOwner, glassName, true))) {
             val barMatch = requireExactlyOne("NewX bottom navigation $owner", Fingerprint(
                 definingClass = owner, name = name, returnType = "V",
             ).scopedMatchAll())
@@ -355,7 +372,12 @@ val followingTimelineScrollIndicatorPatch = patch(
             val callbackRegister = placement.registerD
             val composerRegister = (placementSite - 1 downTo maxOf(0, placementSite - 12)).firstNotNullOfOrNull { index ->
                 val call = bar.instructions[index] as? Instruction35c ?: return@firstNotNullOfOrNull null
-                call.registerC.takeIf { call.getReference<MethodReference>()?.definingClass == "Landroidx/compose/runtime/r0;" }
+                call.registerC.takeIf {
+                    call.getReference<MethodReference>()?.definingClass?.let { owner ->
+                        owner.startsWith("Landroidx/compose/runtime/") &&
+                            classDefByOrNull(owner)?.interfaces?.contains(COMPOSER) == true
+                    } == true
+                }
             } ?: throw PatchException("NewX native bottom composer moved")
             val callbackCast = bar.instructions.getOrNull(placementSite - 1) as? OneRegisterInstruction
             if (placement.registerCount != 2 || callbackCast?.opcode != Opcode.CHECK_CAST ||
@@ -374,8 +396,11 @@ val followingTimelineScrollIndicatorPatch = patch(
         // Carry the exclusions through the same provider that created each measured
         // row. A composition for another page/list must not reclassify older offsets.
         val measureMatch = requireExactlyOne("NewX lazy measured row", Fingerprint(
-            definingClass = MEASURER, parameters = listOf("I", "J"),
+            definingClass = "Landroidx/compose/foundation/lazy/", parameters = listOf("I", "J"),
+            custom = { method, classDef -> method.returnType.startsWith("Landroidx/compose/foundation/lazy/") &&
+                listOf("/grid/", "/staggeredgrid/").none { it in classDef.type } },
         ).scopedMatchAll())
+        val MEASURER = measureMatch.originalMethod.definingClass
         val measured = batch.draft(measureMatch.classDef, measureMatch.method)
         val measuredBody = measured.instructions
         val measuredRow = measureMatch.method.returnType
@@ -419,18 +444,33 @@ val followingTimelineScrollIndicatorPatch = patch(
             it.definingClass == scopeInterface && it.returnType == "V" &&
                 it.parameterTypes.map(CharSequence::toString) == parameters
         } == true
+        // Older builds append through the default-argument stub: (scope, key, content, flags).
+        val addContentDefault = listOf(scopeInterface, OBJECT, "Lkotlin/jvm/functions/Function3;", "I")
         val paging = builderBody.indices.filter { i ->
             builderBody[i].opcode == Opcode.INVOKE_STATIC && i.appends(addContentTyped) &&
                 (maxOf(0, i - 27) until i).any { j ->
                     builderBody[j].getReference<FieldReference>()?.name == "PagingIndicator"
                 }
+        }.ifEmpty {
+            // There the paging rows carry no key or content type; they follow the paging state checks.
+            builderBody.indices.filter { i ->
+                builderBody[i].opcode == Opcode.INVOKE_STATIC && i.appends(addContentDefault) &&
+                    (maxOf(0, i - 14) until i).any { j ->
+                        builderBody[j].getReference<MethodReference>()?.let {
+                            it.definingClass.startsWith("Lcom/x/urt/paging/") && it.returnType == "Z"
+                        } == true
+                    }
+            }
         }
+        val footerKeyLoad = requireExactlyOne("NewX outer timeline footer key", builderBody.indices.filter {
+            builderBody[it].getReference<StringReference>()?.string == "timeline_footer_key"
+        })
         val footer = requireExactlyOne("NewX outer timeline footer append", builderBody.indices.filter { i ->
-            val call = builderBody[i] as? Instruction35c
-            val key = builderBody.getOrNull(i - 1) as? OneRegisterInstruction
-            call?.opcode == Opcode.INVOKE_INTERFACE && key?.opcode == Opcode.CONST_STRING &&
-                call.registerD == key.registerA && i.appends(addContent) &&
-                builderBody[i - 1].getReference<StringReference>()?.string == "timeline_footer_key"
+            val call = builderBody[i] as? Instruction35c ?: return@filter false
+            i in footerKeyLoad + 1..footerKeyLoad + 2 &&
+                call.registerD == (builderBody[footerKeyLoad] as OneRegisterInstruction).registerA &&
+                (call.opcode == Opcode.INVOKE_INTERFACE && i.appends(addContent) ||
+                    call.opcode == Opcode.INVOKE_STATIC && i.appends(addContentDefault))
         })
         if (paging.size != 2 || paging[1] >= footer) {
             throw PatchException("NewX top and bottom paging-row append contracts changed")
