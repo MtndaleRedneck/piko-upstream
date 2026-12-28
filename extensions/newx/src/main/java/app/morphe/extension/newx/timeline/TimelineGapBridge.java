@@ -52,7 +52,8 @@ public final class TimelineGapBridge {
                 KEY_ORDER = at(27), EVENT_ITEM = at(28), LEFT = at(29), TOP = at(30), RIGHT = at(31),
                 BOTTOM = at(32), LOCAL_READ = at(33), DRAW_CONTENT = at(34), COORDINATES = at(35), BOUNDS_OWNER = at(36),
                 BOUNDS = at(37), PLACED_OWNER = at(38), ON_PLACED = at(39), ROWS = at(40), START = at(41),
-                END = at(42), REVERSE = at(44), ORIENTATION = at(45);
+                END = at(42), REVERSE = at(44), ORIENTATION = at(45),
+                PROVIDER_COUNT = at(47), PROVIDER_KEY = at(48), PROVIDER_INDEX = at(49);
         private static String at(int index) { return index < ALL.length ? ALL[index] : ""; }
     }
 
@@ -429,8 +430,8 @@ public final class TimelineGapBridge {
         private void providerMembers(Object provider) throws ReflectiveOperationException {
             if (count != null && count.getDeclaringClass().isInstance(provider)) return;
             Class<?> type = provider.getClass();
-            count = type.getMethod("a"); keyAt = type.getMethod("d", int.class);
-            cachedIndex = type.getMethod("c", Object.class);
+            count = type.getMethod(Names.PROVIDER_COUNT); keyAt = type.getMethod(Names.PROVIDER_KEY, int.class);
+            cachedIndex = type.getMethod(Names.PROVIDER_INDEX, Object.class);
         }
         // The sink is a shared synthetic lambda, so the captured presenter is found by its class.
         Object sinkPresenter(Object callback) throws ReflectiveOperationException {

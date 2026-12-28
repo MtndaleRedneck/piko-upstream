@@ -96,10 +96,16 @@ internal fun resolveLayoutNames(): LayoutNames {
 
 /**
  * The lazy layout result's visible rows, viewport start and end, item count, reversed flag, orientation
- * and end padding. Its members are lettered in declaration order, so they are told apart by that order.
+ * and end padding. Its constructor stores them in the order they are declared in Compose, which does not
+ * depend on how R8 letters the fields.
  */
 internal fun resolveLazyWindowFields(layoutInfo: String): List<String> {
-    val members = classDefBy(layoutInfo).instanceFields.sortedBy { it.name }
+    val constructor = requireExactlyOne("NewX lazy layout result constructor",
+        classDefBy(layoutInfo).methods.filter { it.name == "<init>" })
+    val members = constructor.implementation!!.instructions.mapNotNull { instruction ->
+        instruction.takeIf { it.opcode.name.startsWith("iput") }?.getReference<FieldReference>()
+            ?.takeIf { it.definingClass == layoutInfo }
+    }
     val rows = requireExactlyOne("NewX lazy visible rows", members.indices.filter {
         members[it].type == "Ljava/util/List;"
     })

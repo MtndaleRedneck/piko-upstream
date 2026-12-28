@@ -196,6 +196,15 @@ val keepPlaceAtTimelineGapPatch = patch(
         val arguments = listOf(call.registerC, call.registerD, call.registerE)
         val provider = arguments[lookupTypes.indexOfFirst { it.startsWith("Landroidx/compose/foundation/lazy/layout/") }]
         val keyArgument = arguments[lookupTypes.indexOf(GAP_OBJECT)]
+        // The list provider's members are renamed too; each has its own signature on the interface.
+        val providerType = lookupTypes.single { it.startsWith("Landroidx/compose/foundation/lazy/layout/") }
+        val providerMembers = listOf("" to "I", "I" to "Ljava/lang/Object;", "Ljava/lang/Object;" to "I")
+            .map { (argument, result) ->
+                requireExactlyOne("NewX lazy provider ($argument)$result", classDefBy(providerType).methods.filter {
+                    AccessFlags.ABSTRACT.isSet(it.accessFlags) && it.returnType == result &&
+                        it.parameterTypes.joinToString("") == argument
+                }).name
+            }
         val keyRead = layout.instructions[locate - 1] as? TwoRegisterInstruction
         val positionRead = layout.instructions[locate - 5] as? TwoRegisterInstruction
         val start = locate - 5
@@ -362,7 +371,7 @@ val keepPlaceAtTimelineGapPatch = patch(
                 presenter.type.dotted(), key.dotted(), eventType.dotted(), stateType.dotted(),
                 drawWithContentOwner.dotted(), drawWithContent, attached, loader.field, loader.active, loader.closing,
             ).plus(members).plus(listOf(layoutNames.coordinates.dotted(), layoutNames.boundsOwner.dotted(),
-                layoutNames.bounds, layoutNames.owner.dotted(), layoutNames.onPlaced)).plus(window).joinToString("|"),
+                layoutNames.bounds, layoutNames.owner.dotted(), layoutNames.onPlaced)).plus(window).plus(providerMembers).joinToString("|"),
         )
         // The scrollbar also annotates this entry. Edit the indexed live method in
         // place so its dormant fingerprint does not retain a replaced method object.
