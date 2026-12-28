@@ -10,13 +10,11 @@ import app.crimera.patches.common.scopedMatchAll
 import app.crimera.patches.newx.misc.inlineactions.parameterRegister
 import app.crimera.patches.newx.settings.Categories
 import app.crimera.patches.newx.settings.newXToggle
+import app.crimera.patches.newx.utils.Constants.COMPATIBILITY_NEW_X
 import app.crimera.patches.newx.utils.unsupportedOnMount
 import app.crimera.patches.settings.settingStrings
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
-import app.morphe.patcher.patch.ApkFileType
-import app.morphe.patcher.patch.AppTarget
-import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.classDefBy
@@ -65,11 +63,24 @@ internal val postBottomBarPolicyPatch = patch(default = false) {
         ).scopedMatchAll()).method
         val signature = host.parameterTypes.map(CharSequence::toString)
         // Main Tabs passes the last active navigation configuration, not the selected tab enum.
-        if (signature.getOrNull(25) != ACTIVE_DESTINATION || signature.getOrNull(8) != "Z") {
-            throw PatchException("NewX active screen or native bottom navigation policy shifted")
-        }
-        val route = host.parameterRegister(25)
-        val originalHide = host.parameterRegister(8)
+        val route = host.parameterRegister(requireExactlyOne("NewX active screen parameter",
+            signature.indices.filter { signature[it] == ACTIVE_DESTINATION }))
+        // The native hidden flag is whichever boolean parameter the host passes to the glass bar.
+        val booleans = signature.indices.filter { signature[it] == "Z" }.map { host.parameterRegister(it) }.toSet()
+        val originalHide = requireExactlyOne("NewX native bottom navigation hidden flag", host.instructions.let { code ->
+            code.indices.filter { code[it].getReference<MethodReference>().isGlassBar() }.mapNotNull { site ->
+                val call = code[site] as? Instruction3rc ?: return@mapNotNull null
+                val parameters = call.getReference<MethodReference>()!!.parameterTypes.map(CharSequence::toString)
+                if (parameters.getOrNull(3) != "Z") return@mapNotNull null
+                val register = call.startRegister + parameters.take(3).sumOf { if (it == "J" || it == "D") 2 else 1 as Int }
+                val move = (site - 1 downTo maxOf(0, site - 18)).firstNotNullOfOrNull { i ->
+                    (code[i] as? TwoRegisterInstruction)?.takeIf {
+                        code[i].opcode == Opcode.MOVE_FROM16 && it.registerA == register
+                    }
+                }
+                move?.registerB?.takeIf { it in booleans }
+            }.distinct()
+        })
         // The regular bar's renderer is also renamed per build, so match its hidden-flag slot.
         fun MethodReference.takesHidden(argument: Int) =
             parameterTypes.getOrNull(argument)?.toString() == "Z"
@@ -244,10 +255,7 @@ val hideGlassBarOnPostPatch = patch(
     default = true,
 ) {
     unsupportedOnMount(default = true)
-    compatibleWith(Compatibility(
-        name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM,
-        appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29), AppTarget(version = "12.54.3-prod.01", minSdk = 29)),
-    ))
+    compatibleWith(COMPATIBILITY_NEW_X)
     category("Experimental")
     dependsOn(postBottomBarPolicyPatch)
     newXToggle(
