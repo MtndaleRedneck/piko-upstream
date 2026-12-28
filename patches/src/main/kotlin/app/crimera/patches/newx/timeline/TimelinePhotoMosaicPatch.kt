@@ -19,14 +19,12 @@ import app.crimera.patches.settings.SettingsRegistrationState
 import app.crimera.patches.settings.SettingReadRegisterConstraint
 import app.crimera.patches.settings.injectRead
 import app.crimera.patches.settings.settingStrings
+import app.crimera.patches.newx.utils.Constants.COMPATIBILITY_NEW_X
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.opcode
-import app.morphe.patcher.patch.ApkFileType
-import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.classDefBy
 import app.morphe.patcher.patch.classDefByOrNull
-import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.string
@@ -89,15 +87,7 @@ val timelinePhotoMosaicPatch = patch(
     default = true,
 ) {
     unsupportedOnMount(default = true)
-    compatibleWith(
-        Compatibility(
-            name = "NewX",
-            packageName = "com.twitter.android",
-            apkFileType = ApkFileType.APKM,
-            appIconColor = 0x000000,
-            targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29), AppTarget(version = "12.54.3-prod.01", minSdk = 29)),
-        ),
-    )
+    compatibleWith(COMPATIBILITY_NEW_X)
     category("Experimental")
     dependsOn(classicDeviceDiagnosticsPatch)
     val showPhotoMosaic = newXToggle(
@@ -373,7 +363,15 @@ val timelinePhotoMosaicPatch = patch(
         // Anchor the final Post-only call, never change the shared renderer or other lambda arms.
         val alternateMatch = requireExactlyOne("NewX alternate Post body renderer",
             allocationOf(CAROUSEL_STYLE).scopedMatchAll()
-                .filter { it.originalMethod.definingClass.startsWith("Lcom/x/cards/impl/unified/") })
+                // R8 moves this content lambda into unrelated classes, so match what it does.
+                .filter { match ->
+                    match.originalMethod.name == "invoke" && match.originalMethod.parameterTypes.size == 2 &&
+                        match.originalMethod.definingClass != feedMatch.originalMethod.definingClass &&
+                        match.originalMethod.implementation?.instructions?.any {
+                            val ref = it.getReference<FieldReference>()
+                            it.opcode == Opcode.IGET_OBJECT && ref?.definingClass == POST_STATE && ref.type == MEDIA_STATE
+                        } == true
+                })
         val alternatePost = batch.draft(alternateMatch.classDef, alternateMatch.method)
         val alternateBody = alternatePost.instructions
         val alternateTerminals = alternateBody.indices.filter { i ->
