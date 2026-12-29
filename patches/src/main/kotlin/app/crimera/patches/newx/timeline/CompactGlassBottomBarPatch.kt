@@ -42,28 +42,31 @@ val compactGlassBottomBarPatch = patch(
         order = 67, defaultValue = false, rebootApp = true,
     )
     execute {
-        // Scaling the one Modifier X gives the bar shrinks everything inside it, touch targets
-        // included. No X class, size, field or register is named, so a redrawn bar still shrinks.
-        val glassHost = requireExactlyOne("NewX glass bottom-bar renderer", Fingerprint(
+        // Scale the Modifier X builds for the pill itself. The renderer is the method that owns the
+        // press label, and its one caller places it over the screen. The Modifier that the outer
+        // glass host takes from the app wraps the whole screen, so it must stay untouched.
+        val renderer = requireExactlyOne("NewX glass pill renderer", Fingerprint(
             definingClass = "Lcom/x/ui/common/glass/", filters = listOf(string("GlassBottomBarPress")),
-        ).scopedMatchAll()).originalMethod.definingClass
-        fun MethodReference?.isGlassBar() = this != null && definingClass == glassHost && returnType == "V" &&
-            parameterTypes.firstOrNull()?.toString() == "Lkotlin/jvm/functions/Function3;"
-        val host = requireExactlyOne("NewX main bottom-bar presentation", Fingerprint(
-            definingClass = "Lcom/x/main/", returnType = "V", custom = { method, _ ->
-                method.implementation?.instructions?.any { it.getReference<MethodReference>().isGlassBar() } == true
+        ).scopedMatchAll()).originalMethod
+        val rendererParameters = renderer.parameterTypes.map(CharSequence::toString)
+        fun MethodReference?.isPill() = this != null && definingClass == renderer.definingClass &&
+            name == renderer.name && returnType == renderer.returnType &&
+            parameterTypes.map(CharSequence::toString) == rendererParameters
+        val host = requireExactlyOne("NewX glass pill host", Fingerprint(
+            definingClass = renderer.definingClass, returnType = "V", custom = { method, _ ->
+                method.implementation?.instructions?.any { it.getReference<MethodReference>().isPill() } == true
             },
         ).scopedMatchAll()).method
-        val site = requireExactlyOne("NewX glass bottom-bar call", host.instructions.let { code ->
-            code.indices.filter { code[it].getReference<MethodReference>().isGlassBar() }
+        val site = requireExactlyOne("NewX glass pill call", host.instructions.let { code ->
+            code.indices.filter { code[it].getReference<MethodReference>().isPill() }
         })
         val call = host.instructions[site] as? Instruction3rc
-            ?: throw PatchException("NewX glass bottom-bar call is not a range invoke")
+            ?: throw PatchException("NewX glass pill call is not a range invoke")
         if ((call as Instruction).opcode != Opcode.INVOKE_STATIC_RANGE) {
-            throw PatchException("NewX glass bottom-bar call is not static: ${(call as Instruction).opcode}")
+            throw PatchException("NewX glass pill call is not static: ${(call as Instruction).opcode}")
         }
         val types = call.getReference<MethodReference>()!!.parameterTypes.map(CharSequence::toString)
-        val index = requireExactlyOne("NewX glass bar Modifier argument", types.indices.filter { types[it] == MODIFIER })
+        val index = requireExactlyOne("NewX glass pill Modifier argument", types.indices.filter { types[it] == MODIFIER })
         val modifier = call.startRegister + types.take(index).sumOf { if (it == "J" || it == "D") 2 else 1 as Int }
 
         // Modifier.scale(x, y): the draw helper with this shape that returns early at 1.0.
