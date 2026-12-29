@@ -570,4 +570,6 @@
     <string name="piko_newx_bookmark_folders_sort_oldest">最早在前</string>
     <string name="piko_newx_bookmark_folders_move_up">上移</string>
     <string name="piko_newx_bookmark_folders_move_down">下移</string>
+    <string name="piko_newx_hide_profile_grok_button_title">隐藏个人资料页面中的 Grok 按钮</string>
+    <string name="piko_newx_hide_profile_grok_button_summary">从个人资料页面的标题栏中移除 Grok 按钮</string>
 </resources>
