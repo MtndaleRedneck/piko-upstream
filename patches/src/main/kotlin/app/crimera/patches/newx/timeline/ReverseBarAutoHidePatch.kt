@@ -38,6 +38,7 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 private const val REVERSE_BAR = "Lapp/morphe/extension/newx/timeline/ReverseBarAutoHide;"
 private const val HOME_TOP = "Lapp/morphe/extension/newx/timeline/HomeTopChrome;"
 private const val NESTED_SCROLL = "Landroidx/compose/ui/input/nestedscroll/a;"
+private const val UNIT_PACKAGE = "Landroidx/compose/ui/unit/"
 private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
 
 @Suppress("unused")
@@ -229,6 +230,23 @@ val reverseBarAutoHidePatch = patch(
         val observerClass = mutableClassDefBy(observerType)
         val delegateType = requireExactlyOne("NewX Home Material delegate type",
             observerClass.fields.map { it.type }.filter { it.startsWith("Landroidx/compose/material3/") })
+        // Velocity's obfuscated name changes between X versions (unit/q on one, unit/r on the next).
+        // Read it from what the app's own onPostFling implementations construct.
+        val velocities = mutableSetOf<String>()
+        classDefForEach { owner ->
+            if (NESTED_SCROLL in owner.interfaces) owner.methods.filter {
+                it.returnType == "Ljava/lang/Object;" && it.parameterTypes.map(CharSequence::toString) ==
+                    listOf("J", "J", "Lkotlin/coroutines/Continuation;")
+            }.forEach { method ->
+                method.implementation?.instructions?.forEach {
+                    val type = it.getReference<TypeReference>()?.type
+                    if (it.opcode == Opcode.NEW_INSTANCE && type != null && type.startsWith(UNIT_PACKAGE)) {
+                        velocities += type
+                    }
+                }
+            }
+        }
+        val velocity = requireExactlyOne("NewX scroll Velocity type", velocities.toList())
         for ((params, returnType) in listOf(
             listOf("I", "J") to "J",
             listOf("I", "J", "J") to "J",
@@ -262,8 +280,8 @@ val reverseBarAutoHidePatch = patch(
                 constLong(firstParameter, 0)
                 if (returnType == "J") returnWide(firstParameter)
                 else {
-                    newInstance(receiver, "Landroidx/compose/ui/unit/q;")
-                    invokeDirect(methodReference("Landroidx/compose/ui/unit/q;-><init>(J)V"),
+                    newInstance(receiver, velocity)
+                    invokeDirect(methodReference("$velocity-><init>(J)V"),
                         receiver, firstParameter, firstParameter + 1)
                     returnObject(receiver)
                 }
