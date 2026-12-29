@@ -1,7 +1,7 @@
 {
-  "version": "3.14.0-dev.1-ui.3",
-  "created_at": "2026-12-29T16:31:14Z",
-  "description": "Fixes a crash: with reverse bar auto-hide turned on, scrolling Home closed the app on X 12.50.0 and 12.54.3.\n\nNothing else changes.\n\nChecked: builds and tests pass, and the patches apply on 12.48.1, 12.49.0, 12.50.0, 12.53.0 and 12.54.3. The fix was tried on a phone with 12.54.3 (Galaxy S26): the old build crashed and the fixed one did not. The released file differs from the one tried only in its version number. 12.50.0 was not tried on a phone.",
-  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.1-ui.3/patches-3.14.0-dev.1-ui.3.mpp",
-  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.1-ui.3"
+  "version": "3.14.0-dev.1-ui.4",
+  "created_at": "2026-12-29T21:44:23Z",
+  "description": "Two changes to the compact glass bar:\n\n- Reverse bar auto-hide now follows your scroll direction, so the bars hide and show the way the setting says.\n- When the compose button sits in the middle of the bar, the tabs beside it get a round highlight the same size as the compose button.\n\nChecked: builds and tests pass, and the patches apply on 12.48.1, 12.49.0, 12.50.0, 12.53.0 and 12.54.3. Tried on a Galaxy S26 with 12.54.3. The released file is the one tried.\n\nNot tried on a phone: the Galaxy S22 Ultra, very narrow screens (about 271 to 276dp wide, where the gap beside compose can get under 2dp), the highlight on the Grok tab, the older X versions.",
+  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.1-ui.4/patches-3.14.0-dev.1-ui.4.mpp",
+  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.1-ui.4"
 }
