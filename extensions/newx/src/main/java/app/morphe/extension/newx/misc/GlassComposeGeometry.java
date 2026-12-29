@@ -3,7 +3,6 @@ package app.morphe.extension.newx.misc;
 /** Paint geometry for the glass selection indicator. */
 final class GlassComposeGeometry {
     static final float COMPOSE_DIAMETER_DP = 54f;
-    private static final float ROUND_LIMIT_DP = 44f;
     private static final float CLEARANCE_DP = 2f;
 
     private GlassComposeGeometry() {}
@@ -27,7 +26,7 @@ final class GlassComposeGeometry {
         float actionCenter = Math.round(padding + left[action]) + Math.round(slotWidth[action]) / 2f;
         float neighborCenter = indicatorCenter(neighbor, count, left, slotWidth, padding, extra,
                 Math.round(slotWidth[neighbor] + extra));
-        float roundLimit = Math.min(Math.min(width, height), Math.min(ROUND_LIMIT_DP * density,
+        float roundLimit = Math.min(Math.min(width, height), Math.min(COMPOSE_DIAMETER_DP * density,
                 clearWidth(actionCenter, neighborCenter, blue, density)));
         if (!positive(roundLimit)) return null;
         float paintedWidth = width + (roundLimit - width) * weight;

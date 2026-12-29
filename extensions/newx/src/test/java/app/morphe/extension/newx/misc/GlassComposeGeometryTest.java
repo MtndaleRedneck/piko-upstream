@@ -51,13 +51,24 @@ public final class GlassComposeGeometryTest {
                         assertNotNull(result);
                         float width = r.indicatorWidth() - 2f * result[0], height = r.height - 2f * result[1];
                         assertEquals(width, height, .002f);
-                        assertTrue(width <= 44f * density + .002f);
+                        assertTrue(width <= 54f * density + .002f);
                         float center = r.center(tab, true), blue = r.center(action, false);
                         float gap = Math.abs(center-blue)-(width+r.actionWidth(action))/2f;
                         assertTrue(gap + .002f >= 2f * density);
                         assertEquals(gap, Math.abs((dp*density-center)-(dp*density-blue))-(width+r.actionWidth(action))/2f, .002f);
                     }
                 }
+            }
+        }
+    }
+
+    @Test public void neighborsMatchTheComposeCircleWhenThereIsRoom() {
+        for (float density : new float[]{1f, 2.75f, 3f}) {
+            Row r = Row.settled(5, 330f, density);
+            for (int tab : new int[]{1, 3}) {
+                float[] result = r.insets(tab, 2);
+                assertEquals(r.actionWidth(2), r.indicatorWidth() - 2f * result[0], .002f);
+                assertEquals(r.actionWidth(2), r.height() - 2f * result[1], .002f);
             }
         }
     }
