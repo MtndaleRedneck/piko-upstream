@@ -3,6 +3,8 @@ package app.morphe.extension.newx.timeline;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 
 public final class ReverseBarAutoHideTest {
     @Test public void offPreservesEveryBitInTheAccumulatorInput() {
@@ -11,6 +13,13 @@ public final class ReverseBarAutoHideTest {
             assertEquals(Float.floatToRawIntBits(input),
                     Float.floatToRawIntBits(ReverseBarAutoHide.applyDirection(input, false)));
         }
+    }
+
+    @Test public void reversedChromeIgnoresTheTopBarFraction() {
+        Float fraction = 0.25f;
+        assertSame(fraction, ReverseBarAutoHide.chooseFraction(fraction, false));
+        assertNull(ReverseBarAutoHide.chooseFraction(fraction, true));
+        assertNull(ReverseBarAutoHide.chooseFraction(null, false));
     }
 
     @Test public void onPreservesMagnitudeAndOnlyReversesFiniteNonzeroMotion() {

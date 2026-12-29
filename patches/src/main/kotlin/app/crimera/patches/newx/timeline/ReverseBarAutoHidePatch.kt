@@ -138,6 +138,42 @@ val reverseBarAutoHidePatch = patch(
             moveResult(delta, "F")
         }
 
+        // Where a top bar registers its collapsed fraction, the snap observer copies it and never
+        // reads a delta. Reverse makes Home's top bar copy the chrome, so route every read of
+        // that fraction (pre-scroll, post-scroll and fling settle) through the extension.
+        fun Method.fractionReads(): List<Pair<Int, String>> {
+            val body = body()
+            return body.indices.mapNotNull { index ->
+                val field = body[index].getReference<FieldReference>() ?: return@mapNotNull null
+                val call = body.getOrNull(index + 1)?.getReference<MethodReference>() ?: return@mapNotNull null
+                if (body[index].opcode != Opcode.IGET_OBJECT || field.definingClass != snapOwner.type ||
+                    call.name != "invoke" || call.returnType != "Ljava/lang/Object;" || call.parameterTypes.isNotEmpty() ||
+                    body.getOrNull(index + 2)?.opcode != Opcode.MOVE_RESULT_OBJECT
+                ) return@mapNotNull null
+                index to field.name
+            }
+        }
+        val fractionField = requireExactlyOne("Main tabs snap collapsed fraction provider",
+            snapClass.methods.flatMap { method ->
+                val body = method.body()
+                method.fractionReads().filter { (index, _) ->
+                    body.getOrNull(index + 3)?.getReference<TypeReference>()?.type == "Ljava/lang/Float;"
+                }.map { it.second }
+            }.distinct())
+        val fractionSites = snapClass.methods.flatMap { method ->
+            method.fractionReads().filter { it.second == fractionField }.map { method to it.first + 3 }
+        }
+        if (fractionSites.map { it.first }.distinct().size != 3 || fractionSites.size != 3) {
+            throw PatchException("Main tabs snap collapsed fraction reads changed: ${fractionSites.size}")
+        }
+        fractionSites.forEach { (method, index) ->
+            val result = (method.instructions[index - 1] as OneRegisterInstruction).registerA
+            method.insertHook(index = index, excludedRegisters = listOf(result), relocateBranchTargets = false) {
+                invokeStatic(methodReference("$REVERSE_BAR->chromeFraction(Ljava/lang/Object;)Ljava/lang/Object;"), result)
+                moveResult(result, "Ljava/lang/Object;")
+            }
+        }
+
         // The bottom controller is the one field of the provider the snap observer drives.
         val bottomField = requireExactlyOne("Main tabs bottom chrome controller", snapClass.methods.flatMap { method ->
             method.body().mapNotNull { instruction ->

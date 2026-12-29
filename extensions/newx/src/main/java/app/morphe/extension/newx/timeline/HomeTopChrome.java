@@ -28,6 +28,8 @@ public final class HomeTopChrome {
         return "";
     }
 
+    static boolean failed() { return failed; }
+
     public static void bind(Object homeBehavior, Object composer) {
         if (failed) return;
         try {

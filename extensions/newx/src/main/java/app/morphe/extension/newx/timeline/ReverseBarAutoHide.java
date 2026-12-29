@@ -17,6 +17,20 @@ public final class ReverseBarAutoHide {
 
     static boolean enabled() { return SettingsRegistry.isLoaded() && ProcessChoice.ENABLED; }
 
+    /**
+     * The snap observer normally copies a collapsing top bar's fraction and ignores scroll deltas.
+     * With Reverse on, Home's top bar copies the chrome instead, so copying both ways would leave
+     * neither moving. Hiding the fraction puts the chrome back on the (reversed) deltas.
+     * HomeTopChrome's own failure restores the stock behavior.
+     */
+    public static Object chromeFraction(Object stock) {
+        return chooseFraction(stock, enabled() && !HomeTopChrome.failed());
+    }
+
+    static Object chooseFraction(Object stock, boolean useDeltas) {
+        return useDeltas ? null : stock;
+    }
+
     public static float simpleDelta(float delta) { return choose(delta, false); }
     public static float snapDelta(float delta) { return choose(delta, true); }
 
