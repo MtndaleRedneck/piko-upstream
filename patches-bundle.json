@@ -1,7 +1,7 @@
 {
-  "version": "3.14.0-dev.1-ui.81",
-  "created_at": "2026-12-29T00:57:28Z",
-  "description": "Moves this build to upstream Piko v3.14.0-dev.1.\n\n- Post links and notifications open the post itself instead of the home timeline.\n- An opened post no longer shows as deleted when your post filters would hide it in the feed.\n- With automatic refresh disabled, coming back from a post keeps your place in the timeline.\n- Crash logs are now also captured in the main app process on 12.48.1.\n\nYour other changes from the previous build are kept, and the compact navigation bar is unchanged.\n\nChecked: builds and tests pass, and the patches apply on 12.48.1, 12.49.0, 12.50.0, 12.53.0 and 12.54.3. Not tried on a phone.",
-  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.1-ui.81/patches-3.14.0-dev.1-ui.81.mpp",
-  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.1-ui.81"
+  "version": "3.14.0-dev.1-ui.1",
+  "created_at": "2026-12-29T01:18:00Z",
+  "description": "Moves this build to upstream Piko v3.14.0-dev.1. Build numbers restart at ui.1.\n\n- Post links and notifications open the post itself instead of the home timeline.\n- An opened post no longer shows as deleted when your post filters would hide it in the feed.\n- With automatic refresh disabled, coming back from a post keeps your place in the timeline.\n- Crash logs are now also captured in the main app process on 12.48.1.\n\nYour other changes from the previous build are kept, and the compact navigation bar is unchanged.\n\nChecked: builds and tests pass, and the patches apply on 12.48.1, 12.49.0, 12.50.0, 12.53.0 and 12.54.3. Not tried on a phone.",
+  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.1-ui.1/patches-3.14.0-dev.1-ui.1.mpp",
+  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.1-ui.1"
 }
