@@ -8,28 +8,6 @@ final class GlassComposeGeometry {
 
     private GlassComposeGeometry() {}
 
-    static float[] compactInsets(float index, int action, int count, float width, float height,
-                                 float[] left, float[] slotWidth, float padding, float extra, float density,
-                                 float newHeight, float scaleX, float scaleY, float blueDp) {
-        float vInset = Math.max(0f, (height - newHeight) / 2f);
-        if (!Float.isFinite(index) || !positive(density) || !positive(width) || action < 1 ||
-                action * 2 != count - 1 || count != 5 || left == null || slotWidth == null ||
-                left.length < count || slotWidth.length < count) return new float[]{0f, vInset};
-        int neighbor = index < action ? action - 1 : action + 1;
-        float weight = 1f - Math.abs(index - neighbor);
-        if (weight <= 0f || !positive(slotWidth[action]) || !positive(slotWidth[neighbor])) return new float[]{0f, vInset};
-        float focus = Math.round(padding + left[action]) + Math.round(slotWidth[action]) / 2f;
-        float nearWidth = Math.round(slotWidth[neighbor] + extra);
-        float nearCenter = indicatorCenter(neighbor, count, left, slotWidth, padding, extra, nearWidth);
-        float blue = Math.min(blueDp * density, Math.min(Math.round(slotWidth[action]) * scaleX, newHeight * scaleY));
-        float gap = Math.abs(focus-nearCenter) * scaleX - (nearWidth*scaleX + blue)/2f;
-        if (gap >= CLEARANCE_DP*density + .5f) return new float[]{0f, vInset};
-        // When the stock oval is too wide, choose an actual full-interior circle, not a
-        // shorter bubble. Keep the unmodified stock spring across the Compose position.
-        float round = newHeight*scaleY/scaleX;
-        return new float[]{Math.max(0f, (width-round)*weight/2f), vInset};
-    }
-
     /** Same logical coordinate space in LTR and RTL. The caller only takes symmetric insets. */
     static float[] inset(float index, int action, int count, float width, float height,
                          float[] left, float[] slotWidth, float padding, float extra, float density) {

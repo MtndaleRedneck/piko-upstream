@@ -128,7 +128,7 @@
     <string name="piko_newx_save_server_logs_title">Save server logs</string>
     <string name="piko_newx_save_server_logs_summary">Exports captured server errors to Download/piko-server-logs.txt</string>
     <string name="piko_newx_compact_navigation_bar_title">Compact glass navigation bar</string>
-    <string name="piko_newx_compact_navigation_bar_summary">Makes the glass pill shorter and scales its contents to match. No effect on regular navigation. Restart X to apply.</string>
+    <string name="piko_newx_compact_navigation_bar_summary">Makes the glass pill and its contents smaller. No effect on regular navigation. Restart X to apply.</string>
     <string name="piko_newx_save_startup_crash_report_title">Save startup crash report</string>
     <string name="piko_newx_save_startup_crash_report_summary">Use the system file picker to save the latest startup report within 24 hours of capture. X clears expired reports on the next eligible app launch or save attempt. Nothing is sent automatically. The location you choose may sync the saved copy.</string>
     <string name="piko_newx_crash_app_title">Crash app</string>

@@ -245,7 +245,7 @@ val classicComposeBarPatch = patch(
             }
             val variants = if (hasAccentRoles) listOf("", "_light", "_dark") else listOf("")
             val glyphs = listOf("plus", "quill")
-            val shapes = listOf("bar", "glass", "compact")
+            val shapes = listOf("bar", "glass")
             val files = shapes.flatMap { shape ->
                 glyphs.flatMap { glyph -> variants.map { variant -> "piko_compose_${shape}_${glyph}$variant.xml" } }
             }
