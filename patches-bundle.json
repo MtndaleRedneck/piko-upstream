@@ -1,7 +1,7 @@
 {
-  "version": "3.14.0-dev.1-ui.5",
-  "created_at": "2026-12-30T01:58:46Z",
-  "description": "Same as ui.4, plus an optional recorder for the jump in Following. It changes nothing about how the timeline behaves.\n\n- Settings > Experimental > **Following jump recorder**: tap **Start recording** (off until you do)\n- After a jump, open the same item and tap **Save report**. It writes a text file to your Downloads folder\n- Keep **Restore scrollbar** on, or the scrollbar position isn't recorded\n\nThe recorder notes list and scrollbar positions, scrolling, refresh and gap actions, and their timing, plus your screen size, density and Android version. No post text, links or account details, and nothing is sent anywhere. Stop ends recording; the log stays on the phone and newer lines push out the oldest.\n\nNot tried on a phone yet.",
-  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.1-ui.5/patches-3.14.0-dev.1-ui.5.mpp",
-  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.1-ui.5"
+  "version": "3.14.0-dev.1-ui.6",
+  "created_at": "2026-12-30T17:12:57Z",
+  "description": "Same as ui.5, plus X 12.48.1, 12.49.0 and 12.50.0 now get the same Dim and Charcoal theme menu as 12.53.0 and 12.54.3.\n\nOn 12.48.1 to 12.50.0:\n- The theme menu has Light, Material You Light, AMOLED Black, Classic Dim, Charcoal and Material You Dark, plus a Material You switch\n- The **High Contrast** theme is gone\n- The colored liked-post icon switch stays (Piko Settings > Appearance > Theme)\n- The \"NewX: Theme\" patch is replaced by **Add Dim and Charcoal dark modes**. If you patch with a saved selection, select it again\n\nTried on a Galaxy S26: menu, switching and keeping the theme after a restart on 12.48.1 and 12.50.0, keeping it on 12.49.0 (Dim to Charcoal), compact bar, and the Appearance screen on 12.54.3.\nNot seen on a phone: the launch screen, the colored heart on a liked post, and the unread badge. X 12.53.0 was not tried on a phone with this build.",
+  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.1-ui.6/patches-3.14.0-dev.1-ui.6.mpp",
+  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.1-ui.6"
 }
