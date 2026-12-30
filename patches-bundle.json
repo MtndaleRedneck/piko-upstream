@@ -1,7 +1,7 @@
 {
-  "version": "3.14.0-dev.2-ui.8",
-  "created_at": "2026-12-30T20:48:18Z",
-  "description": "Second fix for the jump on \"Show more posts\". Everything else is the same as ui.7.\n\n- The post below the button should now stay put, with the new posts loading above it. ui.7 recognized the tap but let go of your place, most likely because the list got taller when the bottom bar hid\n- The Following jump recorder now writes down why, if it ever lets go again\n\nNot tried on a phone. Checked with unit tests and patch runs on X 12.48.1, 12.49.0, 12.50.0, 12.53.0 and 12.54.3.",
-  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.2-ui.8/patches-3.14.0-dev.2-ui.8.mpp",
-  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.2-ui.8"
+  "version": "3.14.0-dev.2-ui.9",
+  "created_at": "2026-12-30T23:37:32Z",
+  "description": "Another fix for the jump on \"Show more posts\", on the full upstream 3.14.0-dev.2 base.\n\n- With \"Automatically open Show more posts\" on, new posts should load above the button even while you're scrolling, and the post below it should stay put. The cause isn't proven from the jump report, so this is the most likely fix\n- It only holds your place while the button and the post below it are still on screen\n- \"Automatically open Show more posts\" and the diagonal swipe switch moved to Piko Settings > Experimental\n- Now built on the full upstream 3.14.0-dev.2 base. Upstream dropped the old pre-X Twitter patches, so they're gone here too\n\nNot tried on a phone. Checked with unit tests and patch runs on X 12.48.1, 12.49.0, 12.50.0, 12.53.0 and 12.54.3.",
+  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.2-ui.9/patches-3.14.0-dev.2-ui.9.mpp",
+  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.2-ui.9"
 }
