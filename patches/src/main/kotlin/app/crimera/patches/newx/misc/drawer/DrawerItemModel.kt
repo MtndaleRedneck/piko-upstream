@@ -4,7 +4,6 @@ import app.crimera.patches.common.destinationRegisterOrNull
 import app.crimera.patches.common.parameterDescriptors
 import app.crimera.patches.common.requireAtMostOne
 import app.crimera.patches.common.requireExactlyOne
-import app.crimera.patches.newx.misc.inlineactions.parameterRegister
 import app.crimera.patches.newx.misc.inlineactions.provesParameterValue
 import app.crimera.patches.newx.misc.inlineactions.provesValueFromInstruction
 import app.crimera.patches.newx.misc.inlineactions.provesValueFromInstructionOnSourcePaths
@@ -62,6 +61,7 @@ internal const val DRAWER_SCOPE = "Lcom/x/main/drawer/"
 private const val STRING_DESCRIPTOR = "Ljava/lang/String;"
 private const val COMPOSER_DESCRIPTOR = "Landroidx/compose/runtime/Composer;"
 private const val FUNCTION0_DESCRIPTOR = "Lkotlin/jvm/functions/Function0;"
+private const val ICONS_DESCRIPTOR_PREFIX = "Lcom/x/icons/"
 private const val INTRINSICS_ARE_EQUAL =
     "Lkotlin/jvm/internal/Intrinsics;->areEqual(Ljava/lang/Object;Ljava/lang/Object;)Z"
 private const val PROFILE_TITLE_RESOURCE = "drawer_profile_title"
@@ -87,7 +87,6 @@ internal data class DrawerItemRowCall(
 
 internal data class DrawerItemModel(
     val ownerClass: String,
-    val iconType: String,
     val branches: List<DrawerItemBranch>,
     /** Per-item renderer of the menu list: receives the item, the mapped title, and the click. */
     val itemRenderer: MethodReference,
@@ -153,13 +152,11 @@ internal fun resolveDrawerItemModel(
     val methodsByDescriptor = drawerMethods.map { it.second }.associateBy { it.toSmaliDescriptor() }
 
     val titleMappers =
-        drawerMethods.mapNotNull { (classDef, method) ->
-            if (!method.isStaticMethod() ||
-                method.returnType != STRING_DESCRIPTOR ||
-                method.parameterDescriptors().count { it == COMPOSER_DESCRIPTOR } != 1 ||
-                method.code().none { it.narrowLiteralOrNull() == profileTitleId }
-            ) return@mapNotNull null
-            method.dispatchedItemParameterIndex()?.let { Triple(classDef, method, it) }
+        drawerMethods.filter { (_, method) ->
+            method.isStaticMethod() &&
+                method.returnType == STRING_DESCRIPTOR &&
+                method.isItemTitleMapperShape() &&
+                method.code().any { it.narrowLiteralOrNull() == profileTitleId }
         }
     val (ownerClassDef, titleMapper) =
         requireAtMostOne("NewX drawer item title mapper", titleMappers) { it.second.toSmaliDescriptor() } ?: return null
@@ -168,15 +165,13 @@ internal fun resolveDrawerItemModel(
     val iconMappers =
         ownerClassDef.methods.filter { method ->
             method.isStaticMethod() &&
-                method.returnType == iconType &&
-                method.parameterDescriptors().count { it == itemBaseType } == 1
+                method.returnType.startsWith(ICONS_DESCRIPTOR_PREFIX) &&
+                method.parameterTypes.map(CharSequence::toString) == listOf(itemBaseType)
         }
     val iconMapper = requireExactlyOne("NewX drawer item icon mapper in ${ownerClassDef.type}", iconMappers)
 
-    val iconItemIndex = iconMapper.parameterDescriptors().indexOf(itemBaseType)
-
-    val titleBranches = parseItemBranches(titleMapper, titleItemIndex)
-    val iconBranches = parseItemBranches(iconMapper, iconItemIndex)
+    val titleBranches = parseItemBranches(titleMapper)
+    val iconBranches = parseItemBranches(iconMapper)
     val nestedMappers =
         ownerClassDef.methods.filter { method ->
             method.isStaticMethod() &&
@@ -205,7 +200,7 @@ internal fun resolveDrawerItemModel(
                 iconBranches[itemType].orEmpty().mapNotNull { instruction ->
                     if (instruction.opcode != Opcode.SGET_OBJECT) return@mapNotNull null
                     instruction.getReference<FieldReference>()
-                        ?.takeIf { it.type == iconType }
+                        ?.takeIf { it.type.startsWith(ICONS_DESCRIPTOR_PREFIX) }
                 }.distinctBy(FieldReference::toString)
             if (icons.size > 1) {
                 throw PatchException(
@@ -267,9 +262,7 @@ internal fun resolveDrawerItemModel(
                     if (instruction.getReference<MethodReference>()?.toSmaliDescriptor() != iconMapperRef.toSmaliDescriptor()) {
                         return@mapNotNull null
                     }
-                    val itemRegister = instruction.argumentRegisters(iconMapperRef)?.get(iconItemIndex)
-                        ?: return@mapNotNull null
-                    val source = layout.traceObjectSource(index, itemRegister, method)
+                    val source = layout.traceObjectSource(index, instruction.registersUsed.single(), method)
                     (source as? ObjectSource.Parameter)?.index
                 }.distinct()
             val itemParameterIndex =
@@ -358,12 +351,12 @@ internal fun resolveDrawerItemModel(
                     }
                     val ordinal = ordinals.getOrDefault(renderer.toSmaliDescriptor(), 0)
                     ordinals[renderer.toSmaliDescriptor()] = ordinal + 1
-                    if (!renderer.isSnapshotRowRenderer(iconType)) return@mapNotNull null
+                    if (!renderer.isSnapshotRowRenderer()) return@mapNotNull null
                     if (instruction !is Instruction3rc || instruction.registerCount != renderer.parameterTypes.size) {
                         return@mapNotNull null
                     }
                     hasSnapshotRowRangeCall = true
-                    val iconSlot = renderer.parameterDescriptorList().indexOf(iconType)
+                    val iconSlot = renderer.parameterTypes.indexOfFirst { it.startsWith(ICONS_DESCRIPTOR_PREFIX) }
                     val source = layout.traceObjectSource(index, instruction.startRegister + iconSlot, method)
                     val sourceCall = (source as? ObjectSource.Result)?.let { code[it.invokeIndex] }
                         ?: return@mapNotNull null
@@ -389,7 +382,6 @@ internal fun resolveDrawerItemModel(
 
     return DrawerItemModel(
         ownerClass = ownerClassDef.type,
-        iconType = iconType,
         branches = branches,
         itemRenderer = itemRenderer.method.toImmutableReference(),
         itemParameterIndex = itemRenderer.itemParameterIndex,
@@ -422,12 +414,12 @@ internal fun MutableMethod.currentIndexOf(call: DrawerItemRowCall): Int {
 internal fun String.toJavaClassName(): String = removePrefix("L").removeSuffix(";").replace('/', '.')
 
 /** Single title, icon, click and Composer renderer without wide parameters. */
-internal fun MethodReference.isSnapshotRowRenderer(iconType: String): Boolean {
+internal fun MethodReference.isSnapshotRowRenderer(): Boolean {
     val parameters = parameterTypes.map(CharSequence::toString)
     return returnType == "V" &&
         definingClass.startsWith(DRAWER_SCOPE) &&
         parameters.count { it == STRING_DESCRIPTOR } == 1 &&
-        parameters.count { it == iconType } == 1 &&
+        parameters.count { it.startsWith(ICONS_DESCRIPTOR_PREFIX) } == 1 &&
         parameters.count { it == FUNCTION0_DESCRIPTOR } == 1 &&
         parameters.count { it == COMPOSER_DESCRIPTOR } == 1 &&
         parameters.none { it == "J" || it == "D" }
@@ -442,21 +434,15 @@ private sealed interface ObjectSource {
 private fun Method.isStaticMethod(): Boolean = AccessFlags.STATIC.isSet(accessFlags)
 
 /**
- * The one reference parameter a mapper dispatches on by class or singleton, or null when it dispatches
- * on none. Position, arity and other reference parameters (a Modifier, a lambda) are not part of the
- * contract: Compose lowering adds and drops them across releases.
+ * Leading item object plus one Composer. The arity and the Boolean flag are not part of the
+ * contract: Compose lowering adds and drops trailing parameters across releases.
  */
 internal fun Method.isItemTitleMapperShape(): Boolean {
     val parameters = parameterDescriptors()
-    val layout = CodeLayout(code())
-    return requireAtMostOne(
-        "NewX drawer item parameter in ${toSmaliDescriptor()}",
-        parameters.indices.filter { index ->
-            parameters[index].startsWith("L") &&
-                parameters[index] != COMPOSER_DESCRIPTOR &&
-                itemBranchStarts(this, layout, index).isNotEmpty()
-        },
-    ) { "$it: ${parameters[it]}" }
+    return parameters.isNotEmpty() &&
+        parameters[0].startsWith("L") &&
+        parameters[0] != COMPOSER_DESCRIPTOR &&
+        parameters.count { it == COMPOSER_DESCRIPTOR } == 1
 }
 
 private fun Method.code(): List<Instruction> = implementation?.instructions?.toList().orEmpty()
@@ -602,15 +588,17 @@ private fun CodeLayout.isNullFallbackOf(
 }
 
 /**
- * Item class -> branch start indices for the parameter at [itemParameterIndex]. Each dispatch is either
+ * Splits a mapper into item class -> reachable branch instructions. Each dispatch is either
  * `sget-object X->f:X` + Intrinsics.areEqual(item, X) or `instance-of item, X`, followed by
- * if-eqz (branch falls through) or if-nez (branch jumps).
+ * if-eqz (branch falls through) or if-nez (branch jumps). Branch bodies are walked along every
+ * edge until a return or throw.
  */
 internal fun parseItemBranches(mapper: Method): Map<String, List<Instruction>> {
     val layout = CodeLayout(mapper.code())
     val code = layout.instructions
-    if (code.isEmpty()) return emptyMap()
-    val itemRegister = mapper.parameterRegister(itemParameterIndex)
+    val implementation = mapper.implementation ?: return emptyMap()
+    val parameterWidth = mapper.parameterDescriptors().sumOf { type -> if (type == "J" || type == "D") 2 else 1 }
+    val itemRegister = implementation.registerCount - parameterWidth
     val starts = linkedMapOf<String, MutableList<Int>>()
     code.indices.forEach { index ->
         val instruction = code[index]
@@ -677,17 +665,7 @@ internal fun parseItemBranches(mapper: Method): Map<String, List<Instruction>> {
             }
         starts.getOrPut(itemType) { mutableListOf() } += start
     }
-    return starts
-}
-
-/**
- * Splits a mapper into item class -> reachable branch instructions. Branch bodies are walked along
- * every edge until a return or throw.
- */
-private fun parseItemBranches(mapper: Method, itemParameterIndex: Int): Map<String, List<Instruction>> {
-    val layout = CodeLayout(mapper.code())
-    val code = layout.instructions
-    return itemBranchStarts(mapper, layout, itemParameterIndex).mapValues { (_, branchStarts) ->
+    return starts.mapValues { (_, branchStarts) ->
         val reachable = sortedSetOf<Int>()
         val pending = ArrayDeque(branchStarts)
         while (pending.isNotEmpty()) {

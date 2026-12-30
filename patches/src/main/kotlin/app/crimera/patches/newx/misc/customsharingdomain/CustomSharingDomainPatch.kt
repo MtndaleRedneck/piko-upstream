@@ -144,7 +144,6 @@ internal object ShareImplIntentBuilderFingerprint : Fingerprint(
     parameters = listOf(SHARE_API_I_DESCRIPTOR),
     returnType = INTENT_DESCRIPTOR,
     filters = listOf(string(SHARE_STATUS_URL_PREFIX)),
-    custom = { method, _ -> method.parameterTypes.any { it.toString().startsWith("L") } },
 )
 
 /** URL getter used by post-detail navigation and quote/interactor links. */

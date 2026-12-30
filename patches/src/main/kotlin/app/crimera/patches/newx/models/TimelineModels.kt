@@ -3,6 +3,7 @@ package app.crimera.patches.newx.models
 import app.crimera.patches.common.ApkScoped
 import app.crimera.patches.common.requireExactlyOne
 import app.crimera.patches.common.scopedMatchAll
+import app.crimera.patches.common.valueReachesRegister
 import app.crimera.patches.newx.misc.extension.newXExtensionPatch
 import app.crimera.patches.newx.misc.postdetails.resolveToStringFieldFollowingLabel
 import app.crimera.patches.newx.utils.Constants.TIMELINE_FILTER_DESCRIPTOR
@@ -258,10 +259,10 @@ private fun resolveTimelineModels(): ResolvedNewXTimelineModels {
                             val insn = moduleCtorInstructions[index]
                             if (insn.opcode !in INSTANCE_FIELD_WRITE_OPCODES) return@filter false
                             val twoReg = insn as? TwoRegisterInstruction ?: return@filter false
+                            if (twoReg.registerB != moduleCtorThis) return@filter false
                             val ref = insn.getReference<FieldReference>() ?: return@filter false
                             ref.definingClass == moduleClass.type &&
-                                moduleConstructor.provesParameterValue(index, twoReg.registerB, moduleCtorThis) &&
-                                moduleConstructor.provesParameterValue(index, twoReg.registerA, paramReg)
+                                moduleCtorInstructions.valueReachesRegister(-1, paramReg, index, twoReg.registerA)
                         },
                 )
             val fieldRef = moduleCtorInstructions[writeIndex].getReference<FieldReference>()!!
