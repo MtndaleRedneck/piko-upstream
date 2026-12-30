@@ -102,7 +102,9 @@ public final class TimelineGapBridge {
         if (!main() || access == null) return;
         origin = null;
         try {
-            if (named(repo, Names.REPO)) origin = new Origin(new WeakReference<>(repo), new WeakReference<>(event), access.eventModel.get(event));
+            // The call site holds the same wrapper as the button; beforeLoad runs on the loader inside.
+            Object loader = loaderRepo(repo, Names.REPO);
+            if (loader != null) origin = new Origin(new WeakReference<>(loader), new WeakReference<>(event), access.eventModel.get(event));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             // The original repo receives the event even if it cannot be witnessed.
         }
@@ -237,11 +239,32 @@ public final class TimelineGapBridge {
         }
     }
 
+    /**
+     * The presenter holds the timeline contract, not necessarily the loader. Home and most other
+     * tabs hand it a wrapper that keeps the loader in one field and delegates every load to it.
+     * Returns that loader, or null when the object holds none or more than one.
+     */
+    static Object loaderRepo(Object repo, String loader) throws ReflectiveOperationException {
+        if (repo == null || named(repo, loader)) return repo;
+        Object found = null;
+        for (Field field : repo.getClass().getDeclaredFields()) {
+            if (java.lang.reflect.Modifier.isStatic(field.getModifiers()) || field.getType().isPrimitive()) continue;
+            field.setAccessible(true);
+            Object value = field.get(repo);
+            if (!named(value, loader)) continue;
+            if (found != null && found != value) return null;
+            found = value;
+        }
+        return found;
+    }
+    /** A standalone post, or a post inside a conversation module ("...-tweet-123"). */
+    static boolean postId(String id) {
+        return id != null && (id.startsWith("tweet-") || id.contains("-tweet-"));
+    }
     private static boolean main() { return Looper.myLooper() == Looper.getMainLooper(); }
     private static boolean enabled() { return SettingsRegistry.getBooleanOrDefault(SETTING, false); }
     private static boolean named(Object obj, String type) { return obj != null && obj.getClass().getName().equals(type); }
     private static String enumName(Object obj) { return obj instanceof Enum<?> e ? e.name() : ""; }
-    private static boolean postId(String id) { return id != null && id.startsWith("tweet-"); }
     private static boolean live(View v) {
         return v != null && v.isAttachedToWindow() && v.isShown() && v.getWindowVisibility() == View.VISIBLE && v.hasWindowFocus();
     }
@@ -502,8 +525,8 @@ public final class TimelineGapBridge {
             if (gap == null || !named(callback, Names.SINK)) return null;
             Object presenter = sinkPresenter(callback);
             if (!named(presenter, Names.PRESENTER) || !gap.equals(gap(presenterCursor.get(presenter)))) return null;
-            Object repo = presenterRepo.get(presenter);
-            return named(repo, Names.REPO) ? new Binding(model, callback, repo, gap) : null;
+            Object repo = loaderRepo(presenterRepo.get(presenter), Names.REPO);
+            return repo != null ? new Binding(model, callback, repo, gap) : null;
         }
         Gap gap(Object model) throws ReflectiveOperationException {
             if (!cursorType.isInstance(model) || !"Gap".equals(enumName(cursorKind.get(model))) || cursorModule.get(model) != null) return null;
