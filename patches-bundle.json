@@ -1,7 +1,7 @@
 {
-  "version": "3.14.0-dev.1-ui.4",
-  "created_at": "2026-12-29T21:44:23Z",
-  "description": "Two changes to the compact glass bar:\n\n- Reverse bar auto-hide now follows your scroll direction, so the bars hide and show the way the setting says.\n- When the compose button sits in the middle of the bar, the tabs beside it get a round highlight the same size as the compose button.\n\nChecked: builds and tests pass, and the patches apply on 12.48.1, 12.49.0, 12.50.0, 12.53.0 and 12.54.3. Tried on a Galaxy S26 with 12.54.3. The released file is the one tried.\n\nNot tried on a phone: the Galaxy S22 Ultra, very narrow screens (about 271 to 276dp wide, where the gap beside compose can get under 2dp), the highlight on the Grok tab, the older X versions.",
-  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.1-ui.4/patches-3.14.0-dev.1-ui.4.mpp",
-  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.1-ui.4"
+  "version": "3.14.0-dev.1-ui.5",
+  "created_at": "2026-12-30T01:58:46Z",
+  "description": "Same as ui.4, plus an optional recorder for the jump in Following. It changes nothing about how the timeline behaves.\n\n- Settings > Experimental > **Following jump recorder**: tap **Start recording** (off until you do)\n- After a jump, open the same item and tap **Save report**. It writes a text file to your Downloads folder\n- Keep **Restore scrollbar** on, or the scrollbar position isn't recorded\n\nThe recorder notes list and scrollbar positions, scrolling, refresh and gap actions, and their timing, plus your screen size, density and Android version. No post text, links or account details, and nothing is sent anywhere. Stop ends recording; the log stays on the phone and newer lines push out the oldest.\n\nNot tried on a phone yet.",
+  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.1-ui.5/patches-3.14.0-dev.1-ui.5.mpp",
+  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.1-ui.5"
 }
