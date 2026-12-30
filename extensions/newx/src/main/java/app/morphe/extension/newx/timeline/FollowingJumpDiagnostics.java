@@ -368,6 +368,17 @@ public final class FollowingJumpDiagnostics implements SettingsActionHandler {
         }
     }
 
+    static void gapDropped(String timeline, String reason) {
+        try {
+            if (!following(timeline)) return;
+            synchronized (LOCK) {
+                if (listening()) event("GAP saved spot not used: " + reason);
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+            // Never break gap handling.
+        }
+    }
+
     static void gapEvent(String timeline, int stage) {
         try {
             if (!following(timeline)) return;
