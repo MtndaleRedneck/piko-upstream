@@ -273,7 +273,6 @@ private val restoreTwitterLaunchRevealPatch =
     patch {
         unsupportedOnMount(default = false)
         compatibleWith(COMPATIBILITY_NEW_X)
-        category("NewX patches")
 
         execute {
             val markerMethods = TwitterLaunchRevealMarkerFingerprint.scopedMatchAllOrNull().orEmpty()
@@ -426,7 +425,6 @@ val bringBackTwitterPatch =
     ) {
         unsupportedOnMount(default = false)
         compatibleWith(COMPATIBILITY_NEW_X)
-        category("NewX patches")
 
         dependsOn(addResourcesPatch, restoreTwitterLaunchRevealPatch)
 
@@ -478,13 +476,13 @@ val bringBackTwitterPatch =
                         ResourceGroup(it, "ic_stat_twitter.webp")
                     }
                 }.forEach {
-                    copyResources("twitter/bringbacktwitter", it)
+                    copyResources("newx/bringbacktwitter", it)
                 }
 
             // NewX 12.34 renders the pull-to-refresh logo from this Lottie resource, bypassing the drawable overrides.
             if (hasPullToRefreshLogo) {
                 copyResources(
-                    "twitter/bringbacktwitter",
+                    "newx/bringbacktwitter",
                     ResourceGroup("raw", "x_refresh_logo.json"),
                 )
             }
@@ -499,7 +497,7 @@ val bringBackTwitterPatch =
                         ResourceGroup(it, *mipmapIcons)
                     }
                 }.forEach {
-                    copyResources("twitter/bringbacktwitter", it)
+                    copyResources("newx/bringbacktwitter", it)
                 }
 
             // Notification icons reuse the white bird vector under different names.

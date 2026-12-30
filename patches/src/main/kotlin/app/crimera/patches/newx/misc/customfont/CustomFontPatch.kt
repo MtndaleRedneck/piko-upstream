@@ -128,7 +128,6 @@ val customFontPatch =
     ) {
         unsupportedOnMount(default = false)
         compatibleWith(COMPATIBILITY_NEW_X)
-        category("NewX patches")
 
         newXSettings {
             category(Categories.APPEARANCE) {

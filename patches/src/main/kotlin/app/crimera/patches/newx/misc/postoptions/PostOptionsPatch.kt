@@ -467,7 +467,7 @@ private fun resolvePostOptionsRowDelegateCandidates(
     postActionType: String,
 ): List<MethodReference> {
     val code = method.instructions.toList()
-    val actionOrigin = method.registerOriginAt(lookup.callIndex, lookup.actionRegister)
+    val actionOrigin = method.resolveValueOriginAt(lookup.callIndex, lookup.actionRegister)
         ?: throw PatchException(
             "NewX post-options action v${lookup.actionRegister} has no single proven source at the feedback lookup",
         )

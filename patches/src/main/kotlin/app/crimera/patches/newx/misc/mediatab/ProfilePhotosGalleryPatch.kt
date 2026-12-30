@@ -296,7 +296,8 @@ private fun resolveComposeContracts(classDefs: List<ClassDef>): ResolvedComposeC
                     method.returnType == VOID_DESCRIPTOR &&
                     method.parameterDescriptors() ==
                         List(PADDING_SIDE_COUNT) { FLOAT_DESCRIPTOR }
-            }
+            } &&
+            classDef.hasToStringString("PaddingValues(start=")
     }
     val paddingImplementation =
         requireExactlyOne("NewX PaddingValues four-side implementation", paddingImplementations)
@@ -1963,7 +1964,6 @@ val newXProfilePhotosGalleryPatch =
     ) {
         unsupportedOnMount()
         compatibleWith(COMPATIBILITY_NEW_X)
-        category("NewX patches")
         dependsOn(newXExtensionPatch, newXDefaultMediaTabPatch, newXThumbnailCachePatch)
 
         val galleryToggle =

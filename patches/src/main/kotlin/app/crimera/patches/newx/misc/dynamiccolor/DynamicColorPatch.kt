@@ -10,6 +10,7 @@ import app.morphe.patcher.patch.classDefByOrNull
 import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.crimera.patches.newx.utils.unsupportedOnMount
+import app.crimera.patches.newx.models.resolveNewXIconDescriptor
 import app.crimera.patches.newx.settings.Categories
 import app.crimera.patches.newx.settings.Groups
 import app.crimera.patches.settings.choice
@@ -129,9 +130,11 @@ private const val MEDIA_ICON_TINT_METHOD =
     "$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->mediaIconTint(J)J"
 private const val MEDIA_ICON_DEFAULTS_METHOD =
     "$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->mediaIconDefaults(I)I"
-private const val COMPOSE_ICON_OWNER_PARAMETER = "Lcom/x/icons/b;"
-private const val COMPOSE_ICON_TINT_PARAMETER = 3
-private const val COMPOSE_ICON_DEFAULTS_PARAMETER = 7
+/**
+ * Tint position in the shared icon composable. Compose assigns `$default` bits by parameter position,
+ * and `DynamicColorPalette.ICON_DEFAULT_TINT_BIT` clears `1 shl 3`, so the two must stay in sync.
+ */
+private const val ICON_TINT_PARAMETER_INDEX = 3
 // The media Follow pill is a shared ports button composable.
 private const val PORTS_BUTTON_PACKAGE = "Lcom/x/ui/common/ports/buttons/"
 private const val USER_ROW_PACKAGE = "Lcom/x/ui/common/user/"
@@ -3409,6 +3412,7 @@ private fun patchMediaViewerFollowPill(chromeClasses: List<String>) {
             }.orEmpty()
         }
     }.distinctBy(MethodReference::toString)
+    val iconDescriptor = resolveNewXIconDescriptor()
     val buttonContentMethods = buttonCalls.mapNotNull { reference ->
         val owner = mutableClassDefBy(reference.definingClass)
         requireExactlyOne(
@@ -3429,7 +3433,7 @@ internal fun Method.isMediaViewerButtonContent(): Boolean {
     val instructions = implementation?.instructions?.toList() ?: return false
     if (instructions.none { it.isMaterialTextCall() }) return false
     return instructions.withIndex().any { (index, instruction) ->
-        if (!instruction.isComposeIconCall()) return@any false
+        if (!instruction.isComposeIconCall(iconDescriptor)) return@any false
         val reference = instruction.getReference<MethodReference>() ?: return@any false
         val flagsRegister = instructions.invokeArgumentRegister(index, reference, COMPOSE_ICON_DEFAULTS_PARAMETER)
             ?: throw PatchException("NewX media button icon defaults register is missing: $this")
@@ -3597,23 +3601,26 @@ private fun MutableMethod.hookMaterialTextColors(): Int {
 }
 
 /**
- * Matches the shared icon composable by its signature: icon, label, modifier, a long tint, a
- * boolean, the composer, then the two int flags. The owner class is not checked because R8
- * renames it, and the call is only hooked inside the media viewer methods.
+ * Matches the shared icon composable by its semantic parameter contract: resolved icon model,
+ * contentDescription String, Modifier, a single long tint, a boolean, Composer, and at least two
+ * trailing int flags (`$changed` and `$default`). Resilient to class renaming, parameter
+ * reordering, and extra synthetic int masks.
  */
-private fun Instruction.isComposeIconCall(): Boolean {
+private fun Instruction.isComposeIconCall(iconDescriptor: String): Boolean {
     if (opcode != Opcode.INVOKE_STATIC && opcode != Opcode.INVOKE_STATIC_RANGE) return false
     val reference = getReference<MethodReference>() ?: return false
     val parameters = reference.parameterTypes.map(CharSequence::toString)
+    val intCount = parameters.count { it == "I" }
     return reference.returnType == "V" &&
-        parameters.size == 8 &&
-        parameters[0] == COMPOSE_ICON_OWNER_PARAMETER &&
-        parameters[1] == "Ljava/lang/String;" &&
-        parameters[2] == "Landroidx/compose/ui/Modifier;" &&
-        parameters[COMPOSE_ICON_TINT_PARAMETER] == "J" &&
-        parameters[4] == "Z" &&
-        parameters[5] == "Landroidx/compose/runtime/Composer;" &&
-        parameters[COMPOSE_ICON_DEFAULTS_PARAMETER] == "I"
+        intCount >= 2 &&
+        parameters.size == 6 + intCount &&
+        parameters.last() == "I" &&
+        parameters.count { it == iconDescriptor } == 1 &&
+        parameters.count { it == "Ljava/lang/String;" } == 1 &&
+        parameters.count { it == "Landroidx/compose/ui/Modifier;" } == 1 &&
+        parameters.count { it == "J" } == 1 &&
+        parameters.count { it == "Z" } == 1 &&
+        parameters.count { it == "Landroidx/compose/runtime/Composer;" } == 1
 }
 
 /**

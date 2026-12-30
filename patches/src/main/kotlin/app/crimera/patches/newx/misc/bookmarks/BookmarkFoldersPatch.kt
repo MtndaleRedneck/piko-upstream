@@ -187,7 +187,6 @@ val newXBookmarkFoldersPatch =
     ) {
         unsupportedOnMount(default = false)
         compatibleWith(COMPATIBILITY_NEW_X)
-        category("NewX patches")
         dependsOn(
             newXExtensionPatch,
             newXPostModelResolutionPatch,

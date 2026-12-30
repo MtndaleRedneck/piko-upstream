@@ -16,11 +16,14 @@ import app.morphe.patcher.util.getReference
 import app.morphe.patcher.util.numberOfParameterRegisters
 import app.morphe.patcher.util.p0Register
 import app.morphe.patcher.util.registersUsed
+import app.crimera.patches.common.argumentRegistersByType
 import app.crimera.patches.common.destinationRegisterOrNull
 import app.crimera.patches.common.requireAtMostOne
 import app.crimera.patches.common.requireExactlyOne
 import app.crimera.patches.common.resolveIntegerLiteralOnCurrentPath
+import app.crimera.patches.newx.misc.inlineactions.findLiveParameterRegister
 import app.crimera.patches.newx.misc.inlineactions.normalControlFlowSuccessors
+import app.crimera.patches.newx.misc.inlineactions.parameterRegister
 import app.crimera.patches.newx.misc.inlineactions.provesParameterValue
 import app.crimera.patches.newx.misc.inlineactions.provesValueFromInstructionOnSourcePaths
 import app.crimera.patches.newx.misc.inlineactions.reachableIndicesFrom
@@ -394,7 +397,7 @@ internal data class NavBarRendererCallRegisters(
 internal fun MethodReference.isNavBarItemRenderer(tabDataValueType: String): Boolean {
     if (returnType != "V") return false
     val params = parameterTypes.map(CharSequence::toString)
-    return params.count { it.startsWith(ICONS_DESCRIPTOR_PREFIX) } == 1 &&
+    return params.count { it == iconType } == 1 &&
         params.count { it == STRING_DESCRIPTOR } == 1 &&
         params.count { it == tabDataValueType } == 1 &&
         params.count { it == COMPOSER_DESCRIPTOR } == 1 &&
@@ -405,6 +408,7 @@ internal fun resolveNavBarRendererCallRegisters(
     renderer: MethodReference,
     call: Instruction,
     tabDataValueType: String,
+    iconType: String,
 ): NavBarRendererCallRegisters {
     if (call.opcode !in setOf(Opcode.INVOKE_STATIC, Opcode.INVOKE_STATIC_RANGE) ||
         (call !is Instruction35c && call !is Instruction3rc)
@@ -422,7 +426,7 @@ internal fun resolveNavBarRendererCallRegisters(
     val iconIndex =
         requireExactlyOne(
             "NewX navigation bar renderer icon parameter",
-            params.indices.filter { params[it].startsWith(ICONS_DESCRIPTOR_PREFIX) },
+            params.indices.filter { params[it] == iconType },
         )
     val labelIndex =
         requireExactlyOne(
@@ -435,7 +439,6 @@ internal fun resolveNavBarRendererCallRegisters(
             params.indices.filter { params[it] == tabDataValueType },
         )
     return NavBarRendererCallRegisters(
-        iconType = params[iconIndex],
         iconRegister = regs[registerOffsets[iconIndex]],
         labelRegister = regs[registerOffsets[labelIndex]],
         tabDataValueRegister = regs[registerOffsets[tabDataIndex]],
@@ -444,10 +447,11 @@ internal fun resolveNavBarRendererCallRegisters(
 
 internal fun resolveNavBarItemContent(tabData: NewXNavBarTabData): NavBarItemContentTarget {
     // Discover the item renderer by semantic parameter contract, then locate its callers.
+    val iconType = resolveNewXIconDescriptor()
     val rendererCandidates = mutableListOf<MethodReference>()
     classDefForEach { classDef ->
         classDef.methods.forEach { method ->
-            if (method.implementation != null && method.isNavBarItemRenderer(tabData.tabDataValueType)) {
+            if (method.implementation != null && method.isNavBarItemRenderer(tabData.tabDataValueType, iconType)) {
                 rendererCandidates +=
                     ImmutableMethodReference(
                         classDef.type,
@@ -600,6 +604,7 @@ internal fun planCapturedNavBarContent(
 private fun MutableMethod.resolveDirectNavBarContent(
     tabData: NewXNavBarTabData,
     renderer: MethodReference,
+    iconType: String,
 ): NavBarItemContentTarget {
     val code = instructions.toList()
     val rendererIndex = requireExactlyOne(
@@ -607,14 +612,13 @@ private fun MutableMethod.resolveDirectNavBarContent(
         code.indices.filter { code[it].referencesMethod(renderer.toSmaliDescriptor()) },
     )
     val call = code[rendererIndex]
-    val slots = resolveNavBarRendererCallRegisters(renderer, call, tabData.tabDataValueType)
+    val slots = resolveNavBarRendererCallRegisters(renderer, call, tabData.tabDataValueType, iconType)
     val parameterDescriptors = parameterTypes.map(CharSequence::toString)
     val parameterRegisters = parameterDescriptors
         .runningFold(p0Register) { register, type -> register + if (type == "J" || type == "D") 2 else 1 }
-    val navigationRegister = parameterRegisters[parameterDescriptors.indexOf(tabData.navigationType)]
-    if (!provesParameterValue(rendererIndex, navigationRegister, navigationRegister)) {
-        throw PatchException("NewX direct navigation tab is no longer live at its renderer in $this")
-    }
+    val navigationParamRegister = parameterRegisters[parameterDescriptors.indexOf(tabData.navigationType)]
+    val navigationRegister = findLiveParameterRegister(rendererIndex, navigationParamRegister)
+        ?: throw PatchException("NewX direct navigation tab is no longer live at its renderer in $this")
 
     val iconType = slots.iconType
     // A cooperating patch may already have styled the glyph. Prove the native mapper output at
@@ -636,10 +640,9 @@ private fun MutableMethod.resolveDirectNavBarContent(
             instruction.opcode !in setOf(Opcode.INVOKE_STATIC, Opcode.INVOKE_STATIC_RANGE)
         ) return@mapNotNull null
         val reference = instruction.getReference<MethodReference>() ?: return@mapNotNull null
-        if (reference.returnType != iconType ||
-            reference.parameterTypes.map(CharSequence::toString) != listOf(tabData.navigationType)
-        ) return@mapNotNull null
-        val tabArgument = instruction.registersUsed.singleOrNull() ?: return@mapNotNull null
+        if (reference.returnType != iconType) return@mapNotNull null
+        val tabArgument = instruction.argumentRegistersByType(reference, tabData.navigationType).singleOrNull()
+            ?: return@mapNotNull null
         val result = code[index + 1] as? OneRegisterInstruction ?: return@mapNotNull null
         (index to reference).takeIf {
             result.opcode == Opcode.MOVE_RESULT_OBJECT &&
@@ -701,14 +704,36 @@ private fun MutableMethod.resolveReturnedTabIcons(navigationType: String, iconTy
     return NAV_BAR_NATIVE_TAB_OPTIONS.associate { (name, _) ->
         val key = enumCases[name] ?: throw PatchException("NewX navigation icon mapping has no case for $name")
         val case = requireExactlyOne("NewX direct navigation icon case for $name", cases.filter { it.key == key })
-        val load = code.getOrNull(case.startIndex) as? OneRegisterInstruction
+        val loadIndex = defaultIconLoadIndex(case.startIndex, name)
+        val load = code.getOrNull(loadIndex) as? OneRegisterInstruction
         val icon = load?.getReference<FieldReference>()
-        val result = code.returnObjectReachedFrom(case.startIndex + 1)
+        val result = code.returnObjectReachedFrom(loadIndex + 1)
         if (load?.opcode != Opcode.SGET_OBJECT || icon?.type != iconType ||
             result == null || result.registerA != load.registerA
         ) throw PatchException("NewX direct navigation icon case for $name does not return an icon field")
         name to icon
     }
+}
+
+/**
+ * Index of the default icon load for the case starting at [caseStart]. Since 12.57 a case may first test
+ * the mapper's Boolean flag, which swaps in a variant icon; the `false` arm keeps the default icon. The
+ * tested register must be proven to hold that flag, otherwise neither arm can be called the default.
+ */
+private fun MutableMethod.defaultIconLoadIndex(caseStart: Int, name: String): Int {
+    val branch = instructions.getOrNull(caseStart) ?: return caseStart
+    if (branch.opcode != Opcode.IF_EQZ && branch.opcode != Opcode.IF_NEZ) return caseStart
+    val flagParameter = requireExactlyOne(
+        "NewX direct navigation icon variant flag in $this",
+        parameterTypes.indices.filter { parameterTypes[it].toString() == "Z" },
+    )
+    val condition = (branch as OneRegisterInstruction).registerA
+    if (!provesParameterValue(caseStart, condition, parameterRegister(flagParameter))) {
+        throw PatchException("NewX direct navigation icon case for $name does not branch on the variant flag in $this")
+    }
+    if (branch.opcode == Opcode.IF_NEZ) return caseStart + 1
+    return (branch as? BuilderOffsetInstruction)?.target?.location?.index
+        ?: throw PatchException("NewX direct navigation icon case for $name has an unresolved branch in $this")
 }
 
 /**
