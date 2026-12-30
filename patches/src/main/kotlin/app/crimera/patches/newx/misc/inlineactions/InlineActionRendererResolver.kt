@@ -423,6 +423,22 @@ internal fun Method.provesParameterValue(
     parameterRegister: Int,
 ): Boolean = valueProvenanceAt(targetIndex, targetRegister, parameterRegister, null)
 
+/**
+ * Returns a register proven to hold [paramRegister]'s entry value at [atIndex], preferring
+ * [paramRegister] itself and falling back to a hoisted local copy if R8 overwrote the parameter
+ * register earlier in the method. Returns `null` if no register can be proven live.
+ */
+internal fun Method.findLiveParameterRegister(
+    atIndex: Int,
+    paramRegister: Int,
+): Int? {
+    val impl = implementation ?: return null
+    if (provesParameterValue(atIndex, paramRegister, paramRegister)) return paramRegister
+    return (0 until impl.registerCount).firstOrNull { reg ->
+        reg != paramRegister && provesParameterValue(atIndex, reg, paramRegister)
+    }
+}
+
 internal fun Method.provesValueFromInstruction(
     sourceIndex: Int,
     sourceRegister: Int,
