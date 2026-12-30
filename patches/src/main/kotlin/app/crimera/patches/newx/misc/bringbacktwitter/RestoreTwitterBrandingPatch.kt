@@ -430,7 +430,7 @@ val bringBackTwitterPatch =
 
         execute {
             val hasPullToRefreshLogo = resourceFile("res/raw/x_refresh_logo.json").exists()
-            addAppResources("twitter-bring-back")
+            addAppResources("newx-bring-back")
             ensureNightSplashBackground()
             
             resourceXml("AndroidManifest.xml").use { manifest ->
