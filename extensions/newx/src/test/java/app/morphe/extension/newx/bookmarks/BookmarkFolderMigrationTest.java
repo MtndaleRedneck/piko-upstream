@@ -41,5 +41,29 @@ public class BookmarkFolderMigrationTest {
         assertEquals("Hello", store.postsInFolder(context, "a").get(0).getText());
         assertEquals("Alice", store.postsInFolder(context, "a").get(0).getAuthorName());
         assertTrue("the old file stays as a fallback", legacy.exists());
+
+        // Export closes the database helper; later writes must still reach the disk.
+        java.io.ByteArrayOutputStream backup = new java.io.ByteArrayOutputStream();
+        store.exportDatabase(context, backup);
+        assertTrue(backup.size() > 0);
+        org.junit.Assert.assertNotNull(store.createFolder(context, "After export"));
+        assertEquals(3, store.folders(context).size());
+        try (android.database.sqlite.SQLiteDatabase db = android.database.sqlite.SQLiteDatabase.openDatabase(
+                context.getDatabasePath("piko_newx_bookmark_folders.db").getPath(), null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READONLY)) {
+            assertEquals(3, android.database.DatabaseUtils.queryNumEntries(db, "folders"));
+        }
+
+        // A JSON backup from an earlier build still imports.
+        String old = "{\"folders\":[{\"id\":\"z\",\"name\":\"From backup\",\"postIds\":[\"777\"]}],"
+                + "\"posts\":{\"777\":{\"text\":\"Saved\",\"savedAtMillis\":7}}}";
+        BookmarkFolderStore.ImportSummary summary = store.importDatabase(context,
+                new java.io.ByteArrayInputStream(old.getBytes(StandardCharsets.UTF_8)));
+        assertEquals(1, summary.getFoldersAdded());
+        assertEquals(1, summary.getPostsAdded());
+        assertEquals("Saved", store.postsInFolder(context, "z").get(0).getText());
+        // And the database backup made above imports too.
+        org.junit.Assert.assertNotNull(store.importDatabase(context,
+                new java.io.ByteArrayInputStream(backup.toByteArray())));
     }
 }

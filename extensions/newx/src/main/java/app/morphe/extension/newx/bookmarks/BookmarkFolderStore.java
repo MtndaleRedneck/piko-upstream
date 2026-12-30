@@ -10,6 +10,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.PushbackInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -597,6 +599,8 @@ public final class BookmarkFolderStore {
                     .getDatabasePath(BookmarkFolderDatabase.FILE_NAME);
             BookmarkFolderDatabase.checkpoint(database.getWritableDatabase());
             database.close();
+            // Reopen on the next use rather than keep a closed helper around.
+            database = null;
             if (!dbFile.isFile()) {
                 throw new IOException("Bookmark folders database file does not exist");
             }
@@ -623,16 +627,27 @@ public final class BookmarkFolderStore {
         File tempFile = null;
         SQLiteDatabase importDb = null;
         try {
-            tempFile = File.createTempFile("piko_bookmark_import_", ".db", safeContext.getCacheDir());
-            copyValidatedSqliteStream(source, tempFile);
-            importDb = SQLiteDatabase.openDatabase(
-                    tempFile.getPath(), null, SQLiteDatabase.OPEN_READONLY);
-            if (importDb.getVersion() > BookmarkFolderDatabase.VERSION) {
-                return null;
+            PushbackInputStream input = new PushbackInputStream(source);
+            int first = input.read();
+            if (first == -1) return null;
+            input.unread(first);
+            Library incoming;
+            // Earlier builds backed folders up as JSON text; keep those importable.
+            if (first == '{') {
+                incoming = readJsonBackup(input);
+                if (incoming == null) return null;
+            } else {
+                tempFile = File.createTempFile("piko_bookmark_import_", ".db", safeContext.getCacheDir());
+                copyValidatedSqliteStream(input, tempFile);
+                importDb = SQLiteDatabase.openDatabase(
+                        tempFile.getPath(), null, SQLiteDatabase.OPEN_READONLY);
+                if (importDb.getVersion() > BookmarkFolderDatabase.VERSION) {
+                    return null;
+                }
+                incoming = BookmarkFolderDatabase.readLibrary(importDb);
+                importDb.close();
+                importDb = null;
             }
-            Library incoming = BookmarkFolderDatabase.readLibrary(importDb);
-            importDb.close();
-            importDb = null;
 
             synchronized (lock) {
                 ensureLoaded(safeContext);
@@ -700,6 +715,21 @@ public final class BookmarkFolderStore {
                 deleteTempDbFiles(tempFile);
             }
         }
+    }
+
+    @Nullable
+    private static Library readJsonBackup(InputStream source) throws IOException, JSONException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int read;
+        while ((read = source.read(buffer)) != -1) {
+            if (bytes.size() + read > MAX_IMPORT_BYTES) {
+                throw new IOException("Bookmark folders import file is larger than " + MAX_IMPORT_BYTES + " bytes");
+            }
+            bytes.write(buffer, 0, read);
+        }
+        JSONObject root = new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+        return root.optJSONArray("folders") == null ? null : parseLibrary(root);
     }
 
     private static void copyValidatedSqliteStream(InputStream source, File target) throws IOException {

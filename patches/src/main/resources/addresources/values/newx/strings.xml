@@ -631,7 +631,7 @@
     <string name="piko_newx_bookmark_folders_file_exported">Bookmark folders exported</string>
     <string name="piko_newx_bookmark_folders_export_failed">Could not export bookmark folders</string>
     <string name="piko_newx_bookmark_folders_import_file">Import from file</string>
-    <string name="piko_newx_bookmark_folders_import_file_summary">Merges folders and posts from an exported database file.</string>
+    <string name="piko_newx_bookmark_folders_import_file_summary">Merges folders and posts from an exported database file, or an older JSON backup saved as a file.</string>
     <string name="piko_newx_bookmark_folders_import_failed">Could not read bookmark folders backup</string>
     <string name="piko_newx_bookmark_folders_imported">Imported %1$d folders, %2$d posts</string>
     <string name="piko_newx_export_bookmark_folders_title">Export bookmark folders</string>

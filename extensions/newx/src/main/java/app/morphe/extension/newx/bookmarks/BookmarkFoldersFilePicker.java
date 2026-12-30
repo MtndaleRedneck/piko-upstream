@@ -69,7 +69,9 @@ public final class BookmarkFoldersFilePicker extends Fragment {
         if (uri == null) return;
         if (requestCode != EXPORT_REQUEST_CODE && requestCode != IMPORT_REQUEST_CODE) return;
 
-        Context app = getActivity().getApplicationContext();
+        Activity activity = getActivity();
+        if (activity == null) return;
+        Context app = activity.getApplicationContext();
         if (requestCode == EXPORT_REQUEST_CODE) {
             Utils.runOnBackgroundThread(() -> export(app, uri));
         } else {
