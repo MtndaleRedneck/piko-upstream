@@ -61,11 +61,11 @@ public class TimelineGapAnchorTest {
 
     @Test
     public void aLeftOverScrollFractionStillCountsAsStill() {
-        org.junit.Assert.assertTrue(TimelineGapBridge.atRest(false, 0f));
-        org.junit.Assert.assertTrue(TimelineGapBridge.atRest(false, 0.5f));
-        org.junit.Assert.assertTrue(TimelineGapBridge.atRest(false, -0.37f));
-        org.junit.Assert.assertFalse(TimelineGapBridge.atRest(false, 0.75f));
-        org.junit.Assert.assertFalse(TimelineGapBridge.atRest(false, -12f));
-        org.junit.Assert.assertFalse(TimelineGapBridge.atRest(true, 0f));
+        org.junit.Assert.assertTrue(GapAnchorGeometry.atRest(false, 0f));
+        org.junit.Assert.assertTrue(GapAnchorGeometry.atRest(false, 0.5f));
+        org.junit.Assert.assertTrue(GapAnchorGeometry.atRest(false, -0.37f));
+        org.junit.Assert.assertFalse(GapAnchorGeometry.atRest(false, 0.75f));
+        org.junit.Assert.assertFalse(GapAnchorGeometry.atRest(false, -12f));
+        org.junit.Assert.assertFalse(GapAnchorGeometry.atRest(true, 0f));
     }
 }

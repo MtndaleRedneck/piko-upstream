@@ -320,13 +320,6 @@ public final class TimelineGapBridge {
         }
         return found;
     }
-    /**
-     * Compose applies scroll distance in whole pixels and keeps the fraction, up to half a pixel,
-     * for next time. A list that has been scrolled at all normally rests with such a remainder.
-     */
-    static boolean atRest(boolean scrolling, float pendingScroll) {
-        return !scrolling && Math.abs(pendingScroll) <= 0.5f;
-    }
     /** A standalone post, or a post inside a conversation module ("...-tweet-123"). */
     static boolean postId(String id) {
         return id != null && (id.startsWith("tweet-") || id.contains("-tweet-"));
@@ -597,7 +590,7 @@ public final class TimelineGapBridge {
             return value;
         }
         boolean idle(Object state) throws ReflectiveOperationException {
-            return atRest(Boolean.TRUE.equals(scrolling.invoke(state)), pendingDelta.getFloat(state));
+            return GapAnchorGeometry.atRest(Boolean.TRUE.equals(scrolling.invoke(state)), pendingDelta.getFloat(state));
         }
         boolean closed(Object repo) throws ReflectiveOperationException {
             return closing != null && ((AtomicBoolean) closing.get(manager.get(repo))).get();
