@@ -1,7 +1,7 @@
 {
-  "version": "3.14.0-dev.2-ui.7",
-  "created_at": "2026-12-30T20:22:04Z",
-  "description": "Fixes the jump when you tap \"Show more posts\" and brings in upstream v3.14.0-dev.2's changes.\n\n- **Show more posts:** on Home tabs where the app wraps the loader, the post below the button now stays where it was\n- **Stay where you were:** X no longer sends you back to Home after sitting in the background. New patch **NewX: Disable auto-return to Home** (switch under Piko Settings > Timeline, on by default). If you patch with a saved selection, tick it\n- **Bookmark folders:** closing a post opened from a folder returns to the folder, posts and media still open after closing one, and folders can be exported to and imported from a file (Backup & restore)\n- Folders are now stored in a database. Existing folders carry over on the phone. The backup is now a file instead of copy and paste; a ui.6 copied backup still imports if you save the text as a file and use Import from file. If you go back to ui.6, changes made in ui.7 will not show there\n- **Share links:** \"Remove share tracking parameters\" now strips every tracking tag from shared post links\n- **Grok** can be hidden from the post action bar (Customize inline actions)\n\nNot tried on a phone: everything above. Checked with unit tests and patch runs on X 12.48.1, 12.49.0, 12.50.0, 12.53.0 and 12.54.3.",
-  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.2-ui.7/patches-3.14.0-dev.2-ui.7.mpp",
-  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.2-ui.7"
+  "version": "3.14.0-dev.2-ui.8",
+  "created_at": "2026-12-30T20:48:18Z",
+  "description": "Second fix for the jump on \"Show more posts\". Everything else is the same as ui.7.\n\n- The post below the button should now stay put, with the new posts loading above it. ui.7 recognized the tap but let go of your place, most likely because the list got taller when the bottom bar hid\n- The Following jump recorder now writes down why, if it ever lets go again\n\nNot tried on a phone. Checked with unit tests and patch runs on X 12.48.1, 12.49.0, 12.50.0, 12.53.0 and 12.54.3.",
+  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.2-ui.8/patches-3.14.0-dev.2-ui.8.mpp",
+  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.2-ui.8"
 }
