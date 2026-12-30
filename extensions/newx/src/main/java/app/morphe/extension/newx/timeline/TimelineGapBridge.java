@@ -22,6 +22,7 @@ import kotlin.jvm.functions.Function1;
 
 /** Exact host bindings for the inline Home Gap, not the floating new-posts control. */
 public final class TimelineGapBridge {
+    private static final int MAX_LOADED_ROWS = 1_000;
     private static final String SETTING = "newx.timeline.auto_open_post_gaps";
     private static final long ANCHOR_TIMEOUT_MS = 20_000;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -153,6 +154,7 @@ public final class TimelineGapBridge {
             return;
         }
         // Capture at the input, before stock can replace the button with a spinner.
+        target.home.followViewport = enabled() && !access.idle(target.state);
         target.home.clicked = new Anchor(new WeakReference<>(binding.repo), new WeakReference<>(event), binding.gap, above, target.gap, below,
                 target.pose.start, SystemClock.uptimeMillis());
         FollowingJumpDiagnostics.gapEvent(target.home.kind, 9);
@@ -191,8 +193,13 @@ public final class TimelineGapBridge {
                 }
                 if (SystemClock.uptimeMillis() - click.time >= 1_500) { note(home, "load started too long after the tap"); continue; }
                 home.clicked = null;
-                String reason = !a.idle(state) ? "list still moving when the load started"
-                        : a.closed(repo) ? "timeline closed" : click.mismatch(a.pose(state));
+                boolean idle = a.idle(state);
+                boolean followViewport = enabled() && (home.followViewport || !idle);
+                Pose current = a.pose(state);
+                String reason = a.closed(repo) ? "timeline closed"
+                        : followViewport ? (click.visibleLowerPost(current) == null ? "the button or its posts left the screen" : null)
+                        : !idle ? "list still moving when the load started" : click.mismatch(current);
+                home.followViewport = followViewport;
                 if (reason != null) { note(home, reason); continue; }
                 if (target != null) { note(home, "two lists matched the tap"); return; }
                 target = home;
@@ -204,6 +211,23 @@ public final class TimelineGapBridge {
         }
     }
 
+    /** A scroll transaction can be a drag or fling. Keep tracking it only in opt-in mode. */
+    public static void scrollTransaction(Object state) {
+        if (!main()) return;
+        Home home = HOMES.get(state);
+        if (home == null || (home.clicked == null && home.pending == null)) return;
+        try {
+            if (enabled()) {
+                home.followViewport = true;
+                return;
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+            // If settings aren't readable, do not carry an anchor through motion.
+        }
+        cancelAnchor(state);
+    }
+
+    /** An explicit native jump wins over the pending gap adjustment. */
     public static void cancelAnchor(Object state) {
         if (!main()) return;
         Home h = HOMES.get(state);
@@ -211,6 +235,7 @@ public final class TimelineGapBridge {
         if (h.pending != null || h.clicked != null) note(h, "the list was scrolled while loading");
         h.pending = null;
         h.clicked = null;
+        h.followViewport = false;
     }
 
     public static void beforeMeasure(Object state, Object provider) {
@@ -222,22 +247,33 @@ public final class TimelineGapBridge {
             Access a = access;
             String reason = SystemClock.uptimeMillis() - anchor.time >= ANCHOR_TIMEOUT_MS ? "load took too long"
                     : !live(home.view.get()) ? "screen not in front"
-                    : !a.idle(state) ? "list was moving while loading"
-                    : anchor.repo.get() == null || a.closed(anchor.repo.get()) ? "timeline closed"
-                    : anchor.mismatch(a.pose(state));
+                    : anchor.repo.get() == null || a.closed(anchor.repo.get()) ? "timeline closed" : null;
             if (reason != null) { drop(home, reason); return; }
+            boolean idle = a.idle(state);
+            boolean followViewport = enabled() && (home.followViewport || !idle);
+            home.followViewport = followViewport;
+            Pose current = a.pose(state);
+            Row lower;
+            if (followViewport) {
+                lower = anchor.visibleLowerPost(current);
+                if (lower == null) { drop(home, "the button or its posts left the screen"); return; }
+            } else {
+                reason = idle ? anchor.mismatch(current) : "list was moving while loading";
+                if (reason != null) { drop(home, reason); return; }
+                lower = anchor.below;
+            }
             a.providerMembers(provider);
             final int count = (int) a.count.invoke(provider);
             final int above = a.locate(provider, anchor.above, count);
-            final int below = a.locate(provider, anchor.below, count);
+            final int below = a.locate(provider, lower, count);
             final int distance = below - above;
             if (above < 0 || below <= above) { drop(home, "a neighboring post left the list"); return; }
-            if (distance > 128) { drop(home, "too many rows arrived at once (" + distance + ")"); return; }
+            if (distance > MAX_LOADED_ROWS) { drop(home, "too many rows arrived at once (" + distance + ")"); return; }
             boolean newPost = false, stillHasGap = false;
             for (int i = above + 1; i < below; i++) {
                 Object key = a.keyAt.invoke(provider, i);
                 String id = a.id(key);
-                if (id == null) { drop(home, "an unreadable row arrived"); return; }
+                if (id == null) continue; // not a timeline entry, so neither the button nor a post
                 if (id.equals(anchor.gap.id)) stillHasGap = true;
                 if (postId(id)) newPost = true;
             }
@@ -246,8 +282,9 @@ public final class TimelineGapBridge {
                 Object pos = a.position.get(state);
                 // Native pre-measure backfills predecessors for negative offsets,
                 // then normalizes its recorded layout offset before committing.
-                a.setPosition.invoke(pos, below, -anchor.below.offset);
-                a.positionKey.set(pos, anchor.below.key);
+                // Do not consume any pending drag/fling delta; stock measure applies it next.
+                a.setPosition.invoke(pos, below, -lower.offset);
+                a.positionKey.set(pos, lower.key);
                 FollowingJumpDiagnostics.gapEvent(home.kind, 6);
             } else if (!stillHasGap) drop(home, "the button went away with no new posts");
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
@@ -283,6 +320,13 @@ public final class TimelineGapBridge {
         }
         return found;
     }
+    /**
+     * Compose applies scroll distance in whole pixels and keeps the fraction, up to half a pixel,
+     * for next time. A list that has been scrolled at all normally rests with such a remainder.
+     */
+    static boolean atRest(boolean scrolling, float pendingScroll) {
+        return !scrolling && Math.abs(pendingScroll) <= 0.5f;
+    }
     /** A standalone post, or a post inside a conversation module ("...-tweet-123"). */
     static boolean postId(String id) {
         return id != null && (id.startsWith("tweet-") || id.contains("-tweet-"));
@@ -301,6 +345,17 @@ public final class TimelineGapBridge {
     record Row(int index, Object key, String id, long order, int offset, int height, boolean post) {}
     record Anchor(WeakReference<Object> repo, WeakReference<Object> event, Gap gap, Row above, Row originalGap, Row below,
                           int start, long time) {
+        /** Follow the live offset only while the same gap and lower post are both still visible. */
+        Row visibleLowerPost(Pose current) {
+            Row now = current == null ? null : current.visible(gap);
+            if (now == null || current.start != start || !originalGap.key.equals(now.key)) return null;
+            Row upper = current.at(now.index - 1);
+            Row lower = current.at(now.index + 1);
+            if (upper == null || !above.key.equals(upper.key) || lower == null || !below.key.equals(lower.key)
+                    || !current.isVisible(lower)) return null;
+            return lower;
+        }
+
         /**
          * Null while the saved spot still holds, else why not. The bottom edge of the list is not
          * compared: bars hiding or showing move it without moving any row.
@@ -337,6 +392,7 @@ public final class TimelineGapBridge {
         final String kind;
         Anchor clicked;
         Anchor pending;
+        boolean followViewport;
         List<?> items;
         Home(View view, String kind) { this.view = new WeakReference<>(view); this.kind = kind; }
         boolean contains(Object model) {
@@ -541,7 +597,7 @@ public final class TimelineGapBridge {
             return value;
         }
         boolean idle(Object state) throws ReflectiveOperationException {
-            return !Boolean.TRUE.equals(scrolling.invoke(state)) && pendingDelta.getFloat(state) == 0f;
+            return atRest(Boolean.TRUE.equals(scrolling.invoke(state)), pendingDelta.getFloat(state));
         }
         boolean closed(Object repo) throws ReflectiveOperationException {
             return closing != null && ((AtomicBoolean) closing.get(manager.get(repo))).get();
@@ -587,9 +643,12 @@ public final class TimelineGapBridge {
         }
         int locate(Object provider, Row witness, int size) throws ReflectiveOperationException {
             providerMembers(provider);
+            if (witness.index >= 0 && witness.index < size && Objects.equals(keyAt.invoke(provider, witness.index), witness.key)) {
+                return witness.index;
+            }
             int hit = (int) cachedIndex.invoke(provider, witness.key);
             if (hit >= 0 && hit < size && Objects.equals(keyAt.invoke(provider, hit), witness.key)) return hit;
-            final int first = Math.max(0, witness.index - 24), end = Math.min(size, witness.index + 129);
+            final int first = Math.max(0, witness.index - 24), end = Math.min(size, witness.index + MAX_LOADED_ROWS + 1);
             for (int i = first; i < end; i++) if (Objects.equals(keyAt.invoke(provider, i), witness.key)) return i;
             return -1;
         }

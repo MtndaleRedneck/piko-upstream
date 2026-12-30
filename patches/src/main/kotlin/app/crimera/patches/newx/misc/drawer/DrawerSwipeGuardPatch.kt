@@ -49,8 +49,8 @@ val drawerSwipeGuardPatch = patch(
         targets = COMPATIBILITY_NEW_X.targets.map { AppTarget(version = it.version, minSdk = 32) },
     ))
     newXToggle(
-        id = "newx.navigation.block_diagonal_drawer_swipes", category = Categories.NAVIGATION,
-        strings = settingStrings("piko_newx_block_diagonal_drawer_swipes"), order = 90, defaultValue = true,
+        id = "newx.navigation.block_diagonal_drawer_swipes", category = Categories.EXPERIMENTAL,
+        strings = settingStrings("piko_newx_block_diagonal_drawer_swipes"), order = 12, defaultValue = true,
     )
 
     execute {

@@ -41,4 +41,31 @@ public class TimelineGapAnchorTest {
         assertEquals("the button is no longer on screen", saved.mismatch(pose(0, 1962, above, below)));
         assertEquals("the post below the button changed", saved.mismatch(pose(0, 1962, above, button)));
     }
+
+    @Test
+    public void movingViewportUsesTheCurrentLowerPostOffset() {
+        TimelineGapBridge.Row upperNow = new TimelineGapBridge.Row(188, "a", "tweet-1", 1, -1067, 1900, true);
+        TimelineGapBridge.Row gapNow = new TimelineGapBridge.Row(189, "g", "cursor", 1, 833, 200, false);
+        TimelineGapBridge.Row lowerNow = new TimelineGapBridge.Row(190, "b", "tweet-2", 1, 1033, 600, true);
+        assertEquals(lowerNow, saved.visibleLowerPost(pose(0, 1698, upperNow, gapNow, lowerNow)));
+    }
+
+    @Test
+    public void movingViewportNeverPullsAnOffscreenOrReplacedPostBackIntoView() {
+        TimelineGapBridge.Row replacement = new TimelineGapBridge.Row(190, "c", "tweet-3", 1, 1009, 600, true);
+        assertNull(saved.visibleLowerPost(pose(0, 1000, above, button, below)));
+        assertNull(saved.visibleLowerPost(pose(1009, 1962, above, button, below)));
+        assertNull(saved.visibleLowerPost(pose(0, 1962, above, button, replacement)));
+        assertNull(saved.visibleLowerPost(pose(0, 1962, above, below)));
+    }
+
+    @Test
+    public void aLeftOverScrollFractionStillCountsAsStill() {
+        org.junit.Assert.assertTrue(TimelineGapBridge.atRest(false, 0f));
+        org.junit.Assert.assertTrue(TimelineGapBridge.atRest(false, 0.5f));
+        org.junit.Assert.assertTrue(TimelineGapBridge.atRest(false, -0.37f));
+        org.junit.Assert.assertFalse(TimelineGapBridge.atRest(false, 0.75f));
+        org.junit.Assert.assertFalse(TimelineGapBridge.atRest(false, -12f));
+        org.junit.Assert.assertFalse(TimelineGapBridge.atRest(true, 0f));
+    }
 }

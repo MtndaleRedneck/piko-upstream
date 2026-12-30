@@ -67,8 +67,8 @@ val keepPlaceAtTimelineGapPatch = patch(
         targets = COMPATIBILITY_NEW_X.targets.map { AppTarget(version = it.version, minSdk = 32) },
     ))
     newXToggle(
-        id = "newx.timeline.auto_open_post_gaps", category = Categories.TIMELINE,
-        strings = settingStrings("piko_newx_auto_open_post_gaps"), order = 205, defaultValue = false,
+        id = "newx.timeline.auto_open_post_gaps", category = Categories.EXPERIMENTAL,
+        strings = settingStrings("piko_newx_auto_open_post_gaps"), order = 11, defaultValue = false,
     )
     newXAction(id = "newx.experimental.following_jump_diagnostics", category = Categories.EXPERIMENTAL,
         strings = settingStrings("piko_newx_following_jump_diagnostics"), order = 71,
@@ -327,7 +327,7 @@ val keepPlaceAtTimelineGapPatch = patch(
         ).scopedMatchAll())
         val transaction = batch.draft(scroll.classDef, scroll.method)
         transaction.insertHook(0, relocateBranchTargets = false) {
-            invokeStatic(methodReference("$GAP_EXTENSION->cancelAnchor($GAP_OBJECT)V"), transaction.p0Register)
+            invokeStatic(methodReference("$GAP_EXTENSION->scrollTransaction($GAP_OBJECT)V"), transaction.p0Register)
         }
         val presenters = cursorUi.filter { owner ->
             val types = owner.fields.filterNot { AccessFlags.STATIC.isSet(it.accessFlags) }.map { it.type }
