@@ -566,13 +566,13 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
         // The stock LazyList callback uses positive internal deltas for backward
         // movement. Invalidate before coalescing, even if the request is blocked:
         // a retreat and return can otherwise share one measurement and one draw.
-        if (delta != 0 && Float.isFinite(delta)) noteScroll(state, false, delta > 0);
+        if (delta != 0 && Float.isFinite(delta)) noteScroll(state, false, delta > 0, delta);
     }
 
     /** Also called by the verified requestScrollToItem method on the pinned host. */
-    public static void onProgrammaticScroll(Object state) { noteScroll(state, true, false); }
+    public static void onProgrammaticScroll(Object state) { noteScroll(state, true, false, 0); }
 
-    private static void noteScroll(Object state, boolean seek, boolean backward) {
+    private static void noteScroll(Object state, boolean seek, boolean backward, float delta) {
         if (!Looper.getMainLooper().isCurrentThread()) return;
         try {
             WeakReference<FollowingTimelineThumb> ref = LIVE_LISTS.get(state);
@@ -580,6 +580,7 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
             if (current == null || !current.registered() || !SettingsRegistry.getBooleanOrDefault(ENABLED)) return;
             View local = current.localView.get();
             if (local == null || !local.isAttachedToWindow() || !local.getRootView().isAttachedToWindow()) return;
+            FollowingJumpDiagnostics.input(seek, delta);
             // Stock input revokes completed or pending bottom evidence even
             // between a root clip invalidating paint and the next live snapshot.
             if (seek) current.resetPaging();
@@ -835,6 +836,8 @@ public final class FollowingTimelineThumb implements Function1<Object, Object>, 
             double head = first + rowFraction(effectiveStart - contentFirst, firstSpan);
             double tail = last + rowFraction(contentEnd - (contentLast - lastSpan), lastSpan);
             metrics = paging.measure(contentTotal, head, tail);
+            FollowingJumpDiagnostics.frame(first, (int) (from - effectiveStart), anchorFirstKey, last, anchorLastKey,
+                    total, contentTotal, effectiveStart, effectiveEnd, raw, metrics);
         }
         int oldLeft = visible.left, oldTop = visible.top, oldRight = visible.right, oldBottom = visible.bottom;
         listBounds.set(measuredListBounds);

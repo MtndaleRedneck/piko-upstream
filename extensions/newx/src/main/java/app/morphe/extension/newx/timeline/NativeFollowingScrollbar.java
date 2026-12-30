@@ -32,6 +32,8 @@ final class NativeFollowingScrollbar extends View {
             super.draw(canvas);
             Rect bounds = getBounds();
             var frame = metrics;
+            FollowingJumpDiagnostics.drawn(getTop() + bounds.top, getTop() + bounds.bottom,
+                    getLeft() + bounds.left, getLeft() + bounds.right, getTop(), getBottom(), getAlpha());
             // The drawable only records the candidate. The View checks its
             // completed isolated software layer before notifying the hold.
             if (buildingLayer && drewLayer && !canvas.isHardwareAccelerated()
@@ -122,6 +124,7 @@ final class NativeFollowingScrollbar extends View {
     void suppressPaint() {
         if (suppressed) return;
         suppressed = true;
+        FollowingJumpDiagnostics.hidden();
         invalidateBottomWitness();
         // Hide stale cached geometry without resetting Android's fade clock.
         setAlpha(0f);

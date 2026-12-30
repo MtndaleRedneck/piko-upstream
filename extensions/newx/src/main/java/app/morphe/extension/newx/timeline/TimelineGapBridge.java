@@ -53,8 +53,13 @@ public final class TimelineGapBridge {
                 BOTTOM = at(32), LOCAL_READ = at(33), DRAW_CONTENT = at(34), COORDINATES = at(35), BOUNDS_OWNER = at(36),
                 BOUNDS = at(37), PLACED_OWNER = at(38), ON_PLACED = at(39), ROWS = at(40), START = at(41),
                 END = at(42), REVERSE = at(44), ORIENTATION = at(45),
-                PROVIDER_COUNT = at(47), PROVIDER_KEY = at(48), PROVIDER_INDEX = at(49);
+                PROVIDER_COUNT = at(47), PROVIDER_KEY = at(48), PROVIDER_INDEX = at(49), REPO_KIND_GETTER = at(50);
         private static String at(int index) { return index < ALL.length ? ALL[index] : ""; }
+    }
+
+    /** False when this X version exposed no repository timeline getter at patch time. */
+    static boolean refreshObservable() {
+        return !Names.REPO_KIND_GETTER.isEmpty();
     }
 
     public static void bind(Object state, Object content, Object composer) {
@@ -62,6 +67,7 @@ public final class TimelineGapBridge {
         try {
             Access a = access(composer);
             String kind = enumName(a.kind.get(content));
+            FollowingJumpDiagnostics.resume(kind);
             if (!"FOR_YOU".equals(kind) && !"FOLLOWING".equals(kind) && !"RANKED_FOLLOWING".equals(kind)) {
                 HOMES.remove(state);
                 return;
@@ -85,7 +91,7 @@ public final class TimelineGapBridge {
             Binding binding = a.binding(a.eventModel.get(event), sink);
             if (binding != null) {
                 ATTEMPTS.computeIfAbsent(binding.repo, ignored -> new AutoGapPolicy()).nativeClick(event);
-                arm(binding, event, null);
+                arm(binding, event, null, true);
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             // Do not interfere with the native click.
@@ -134,18 +140,25 @@ public final class TimelineGapBridge {
         return result;
     }
 
-    private static void arm(Binding binding, Object event, View view) throws ReflectiveOperationException {
+    private static void arm(Binding binding, Object event, View view, boolean manual) throws ReflectiveOperationException {
         Selection target = select(binding, view);
         if (target == null || access.closed(binding.repo)) return;
+        FollowingJumpDiagnostics.gapEvent(target.home.kind, manual ? 7 : 8);
         Row above = target.pose.at(target.gap.index - 1);
         Row below = target.pose.at(target.gap.index + 1);
         if (above == null || below == null || !above.post || !below.post || !target.pose.isVisible(below)) return;
         // Capture at the input, before stock can replace the button with a spinner.
         target.home.clicked = new Anchor(new WeakReference<>(binding.repo), new WeakReference<>(event), binding.gap, above, target.gap, below,
                 target.pose.start, target.pose.end, SystemClock.uptimeMillis());
+        FollowingJumpDiagnostics.gapEvent(target.home.kind, 9);
     }
 
     public static void beforeLoad(Object repo, Object requestType, Object cursor) {
+        try {
+            FollowingJumpDiagnostics.repository(repo, requestType, Names.REPO, Names.REPO_KIND_GETTER);
+        } catch (RuntimeException | LinkageError ignored) {
+            // Optional diagnostics cannot block the native repository request.
+        }
         if (!main() || access == null) return;
         Origin prior = origin;
         origin = null;
@@ -217,6 +230,7 @@ public final class TimelineGapBridge {
                 // then normalizes its recorded layout offset before committing.
                 a.setPosition.invoke(pos, below, -anchor.below.offset);
                 a.positionKey.set(pos, anchor.below.key);
+                FollowingJumpDiagnostics.gapEvent(home.kind, 6);
             } else if (!stillHasGap) home.pending = null;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             home.pending = null;
@@ -338,7 +352,7 @@ public final class TimelineGapBridge {
                 AutoGapPolicy seen = ATTEMPTS.computeIfAbsent(binding.repo, ignored -> new AutoGapPolicy());
                 if (!seen.canMark(binding.gap.id) || !RATE.canSend(now)) return;
                 Object event = a.event.getConstructor(a.cursorType).newInstance(binding.model);
-                arm(binding, event, view.get());
+                arm(binding, event, view.get(), false);
                 seen.mark(binding.gap.id);
                 RATE.sent(now);
                 FLIGHT.reserve(binding.repo, event);

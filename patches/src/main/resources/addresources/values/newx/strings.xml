@@ -19,6 +19,8 @@
     <string name="piko_newx_reverse_bar_auto_hide_summary">Hide both bars when you scroll up and show them when you scroll down. Keep bottom navigation hidden inside posts. Restart X to switch.</string>
     <string name="piko_newx_hide_glass_bar_on_post_title">Hide glass bottom bar in posts</string>
     <string name="piko_newx_hide_glass_bar_on_post_summary">Hide the glass bottom bar while viewing a post. Restart X to apply.</string>
+    <string name="piko_newx_following_jump_diagnostics_title">Following jump recorder</string>
+    <string name="piko_newx_following_jump_diagnostics_summary">Start or stop a log of Following list and scrollbar positions, and save it to Downloads.</string>
     <string name="piko_newx_device_path_diagnostics_title">Device path diagnostics</string>
     <string name="piko_newx_device_path_diagnostics_summary">Record local diagnostics for experimental navigation and timeline features.</string>
     <string name="piko_newx_following_scroll_indicator_title">Restore scrollbar</string>

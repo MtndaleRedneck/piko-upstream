@@ -9,6 +9,7 @@ import app.crimera.bytecode.methodReference
 import app.crimera.patches.common.requireExactlyOne
 import app.crimera.patches.common.scopedMatchAll
 import app.crimera.patches.newx.settings.Categories
+import app.crimera.patches.newx.settings.newXAction
 import app.crimera.patches.newx.settings.newXToggle
 import app.crimera.patches.newx.utils.DetachedNewXMethodBatch
 import app.crimera.patches.newx.utils.unsupportedOnMount
@@ -69,6 +70,9 @@ val keepPlaceAtTimelineGapPatch = patch(
         id = "newx.timeline.auto_open_post_gaps", category = Categories.TIMELINE,
         strings = settingStrings("piko_newx_auto_open_post_gaps"), order = 205, defaultValue = false,
     )
+    newXAction(id = "newx.experimental.following_jump_diagnostics", category = Categories.EXPERIMENTAL,
+        strings = settingStrings("piko_newx_following_jump_diagnostics"), order = 71,
+        handlerClassDescriptor = "Lapp/morphe/extension/newx/timeline/FollowingJumpDiagnostics;")
     execute {
         // R8 renames these classes on every X build, so every one is resolved by shape.
         val urtUi = mutableListOf<ClassDef>()
@@ -171,6 +175,14 @@ val keepPlaceAtTimelineGapPatch = patch(
         val request = requireExactlyOne("NewX native timeline load", Fingerprint(
             definingClass = loader.owner.type, name = loader.method.name, parameters = loadParameters, returnType = "V",
         ).scopedMatchAll())
+        // Only the optional diagnostics need this. A miss must not abort the gap hooks themselves.
+        val timelineKindType = classDefBy(content.type).fields.singleOrNull {
+            !AccessFlags.STATIC.isSet(it.accessFlags) && it.type.startsWith(GAP_MODELS) && isEnumType(it.type)
+        }?.type
+        val kindGetter = loader.owner.methods.singleOrNull {
+            it.parameterTypes.isEmpty() && it.returnType == timelineKindType && AccessFlags.PUBLIC.isSet(it.accessFlags) &&
+                !AccessFlags.STATIC.isSet(it.accessFlags)
+        }?.name.orEmpty()
         val load = batch.draft(request.classDef, request.method)
         val repo = load.p0Register
         load.insertHook(0, relocateBranchTargets = false) {
@@ -372,7 +384,7 @@ val keepPlaceAtTimelineGapPatch = patch(
                 presenter.type.dotted(), key.dotted(), eventType.dotted(), stateType.dotted(),
                 drawWithContentOwner.dotted(), drawWithContent, attached, loader.field, loader.active, loader.closing,
             ).plus(members).plus(listOf(layoutNames.coordinates.dotted(), layoutNames.boundsOwner.dotted(),
-                layoutNames.bounds, layoutNames.owner.dotted(), layoutNames.onPlaced)).plus(window).plus(providerMembers).joinToString("|"),
+                layoutNames.bounds, layoutNames.owner.dotted(), layoutNames.onPlaced)).plus(window).plus(providerMembers).plus(kindGetter).joinToString("|"),
         )
         // The scrollbar also annotates this entry. Edit the indexed live method in
         // place so its dormant fingerprint does not retain a replaced method object.
