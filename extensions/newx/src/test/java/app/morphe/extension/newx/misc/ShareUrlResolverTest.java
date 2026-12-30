@@ -30,7 +30,7 @@ public final class ShareUrlResolverTest {
     }
 
     @Test
-    public void removesShareAttributionByDefaultAndKeepsOtherQueryParameters()
+    public void removesEveryQueryParameterFromPostLinks()
             throws ReflectiveOperationException {
         settings().put(
                 REMOVE_SHARE_TRACKING_QUERY_SETTING,
@@ -39,7 +39,7 @@ public final class ShareUrlResolverTest {
         String url = "https://x.com/jack/status/1234567890?a=tracking&s=19&keep=value#reply";
 
         assertEquals(
-                "https://x.com/jack/status/1234567890?keep=value#reply",
+                "https://x.com/jack/status/1234567890#reply",
                 ShareUrlResolver.rewriteSharedUrl(url)
         );
         assertEquals(

@@ -389,7 +389,18 @@ public class FollowingJumpDiagnosticsTest {
         assertTrue(FollowingJumpDiagnostics.report().contains("REQUEST PULL_TO_REFRESH"));
     }
 
+    /** A media store that refuses the file, so the failure does not depend on the test machine. */
+    public static class RefusingMediaStore extends android.content.ContentProvider {
+        @Override public boolean onCreate() { return true; }
+        @Override public android.database.Cursor query(android.net.Uri u, String[] p, String s, String[] a, String o) { return null; }
+        @Override public String getType(android.net.Uri u) { return null; }
+        @Override public android.net.Uri insert(android.net.Uri u, android.content.ContentValues v) { return null; }
+        @Override public int delete(android.net.Uri u, String s, String[] a) { return 0; }
+        @Override public int update(android.net.Uri u, android.content.ContentValues v, String s, String[] a) { return 0; }
+    }
+
     @Test public void aFailedDownloadChangesNothing() throws Exception {
+        org.robolectric.Robolectric.setupContentProvider(RefusingMediaStore.class, "media");
         record();
         export();
         assertEquals("Could not save to Downloads. Try again.", ShadowToast.getTextOfLatestToast());
