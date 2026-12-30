@@ -1,7 +1,62 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "3.13.0",
+  "version": "3.14.0-dev.2-ui.9",
   "patches": [
+    {
+      "name": "Add Dim and Charcoal dark modes",
+      "description": "Choose light and dark backgrounds separately and combine them with Material You accents in X's theme picker.",
+      "default": true,
+      "category": "Experimental",
+      "compatiblePackages": [
+        {
+          "packageName": "com.twitter.android",
+          "name": "NewX",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#000000",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "12.48.1-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.49.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.50.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
     {
       "name": "Add settings",
       "description": "Adds settings to control preferences are patching",
@@ -126,6 +181,171 @@
       "options": []
     },
     {
+      "name": "Classic bottom bar icons",
+      "description": "Restore the OldX bottom bar icons.",
+      "default": true,
+      "category": "Experimental",
+      "compatiblePackages": [
+        {
+          "packageName": "com.twitter.android",
+          "name": "NewX",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#000000",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "12.48.1-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.49.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.50.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Classic media grid",
+      "description": "Show two to four photos, videos, or GIFs together in the classic grid instead of a carousel on regular posts.",
+      "default": true,
+      "category": "Experimental",
+      "compatiblePackages": [
+        {
+          "packageName": "com.twitter.android",
+          "name": "NewX",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#000000",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "12.48.1-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.49.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.50.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Classic quill icon",
+      "description": "Use the classic quill icon for the new-post button.",
+      "default": true,
+      "category": "Experimental",
+      "compatiblePackages": [
+        {
+          "packageName": "com.twitter.android",
+          "name": "NewX",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#000000",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "12.48.1-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.49.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.50.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
       "name": "Clone",
       "description": "Changes the package name and the app name. This allows you to install the patched app alongside the original Instagram app.",
       "default": false,
@@ -172,6 +392,95 @@
           "values": null
         }
       ]
+    },
+    {
+      "name": "Compact glass navigation bar",
+      "description": "Make the glass pill and its contents smaller.",
+      "default": true,
+      "category": "Experimental",
+      "compatiblePackages": [
+        {
+          "packageName": "com.twitter.android",
+          "name": "NewX",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#000000",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "12.48.1-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.49.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.50.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Compose button on bottom bar",
+      "description": "Move the new-post button to the center of the bottom bar when there is room. Otherwise, X keeps its usual floating button behavior.",
+      "default": true,
+      "category": "Experimental",
+      "compatiblePackages": [
+        {
+          "packageName": "com.twitter.android",
+          "name": "NewX",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#000000",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 29,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 29,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
     },
     {
       "name": "Copy comment",
@@ -449,24 +758,10 @@
               "description": null
             },
             {
-              "version": "12.54.2-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
               "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.57.0-alpha.02",
-              "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": 32,
               "description": null
             }
           ]
@@ -950,21 +1245,7 @@
                 "ARM64_V8A": 386421780
               },
               "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            },
-            {
-              "version": "12.50.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            },
-            {
-              "version": "12.53.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
+              "minSdk": 28,
               "description": null
             }
           ]
@@ -1147,6 +1428,61 @@
       "options": []
     },
     {
+      "name": "Glass bottom bar toggle",
+      "description": "Switch between glass and regular bottom navigation.",
+      "default": true,
+      "category": "Experimental",
+      "compatiblePackages": [
+        {
+          "packageName": "com.twitter.android",
+          "name": "NewX",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#000000",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "12.48.1-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.49.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.50.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
       "name": "Hidden chats",
       "description": "Adds an option to the chat menu that moves the chat to a private inbox, opened from Piko settings.",
       "default": true,
@@ -1253,6 +1589,61 @@
               "versionCodes": {
                 "ARM64_V8A": 386421780
               },
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Hide glass bottom bar in posts",
+      "description": "Hide the glass bottom bar while viewing a post.",
+      "default": true,
+      "category": "Experimental",
+      "compatiblePackages": [
+        {
+          "packageName": "com.twitter.android",
+          "name": "NewX",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#000000",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "12.48.1-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.49.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.50.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
               "description": null
@@ -1524,6 +1915,61 @@
       "options": []
     },
     {
+      "name": "Ignore diagonal side menu swipes",
+      "description": "Only a nearly flat swipe or your profile picture opens the side menu.",
+      "default": true,
+      "category": "Experimental",
+      "compatiblePackages": [
+        {
+          "packageName": "com.twitter.android",
+          "name": "NewX",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#000000",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "12.48.1-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 32,
+              "description": null
+            },
+            {
+              "version": "12.49.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 32,
+              "description": null
+            },
+            {
+              "version": "12.50.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 32,
+              "description": null
+            },
+            {
+              "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 32,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 32,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
       "name": "Improve image viewing",
       "description": "Fetches max resolution images from server.",
       "default": true,
@@ -1574,6 +2020,116 @@
               },
               "isExperimental": false,
               "minSdk": 28,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Keep your place on Home",
+      "description": "Tapping the selected Home tab no longer scrolls to the top. The top X logo still works.",
+      "default": true,
+      "category": "Experimental",
+      "compatiblePackages": [
+        {
+          "packageName": "com.twitter.android",
+          "name": "NewX",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#000000",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "12.48.1-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.49.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.50.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Keep your place on Show more posts",
+      "description": "Keeps the post below a Home timeline gap in place when its posts load. Optional: open visible gaps automatically.",
+      "default": true,
+      "category": "Experimental",
+      "compatiblePackages": [
+        {
+          "packageName": "com.twitter.android",
+          "name": "NewX",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#000000",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "12.48.1-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 32,
+              "description": null
+            },
+            {
+              "version": "12.49.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 32,
+              "description": null
+            },
+            {
+              "version": "12.50.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 32,
+              "description": null
+            },
+            {
+              "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 32,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 32,
               "description": null
             }
           ]
@@ -1783,1504 +2339,26 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Filter stories",
-      "description": "Filter stories to hide based on different categories",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Fix 20 photos support",
-      "description": "Fix the issue where photos turn black in gallery for posts containing more than 4 images. This patch does not increase the limit for posting.",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Focus Lock",
-      "description": "Commitment mode for cutting down on Instagram. Pick what to block (Reels, Explore) and a duration; once locked those protections are forced on and cannot be switched off. Reels shared with you still open. Unlocking early requires a 24 hour cooling-off period, and resetting or importing settings is blocked while locked.",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Force enable translate",
-      "description": "Get translate option for all posts",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Friendship status indicator",
-      "description": "Adds a follows you back status label on the profile page and shows a detailed friendship status breakdown on click",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Handle custom twitter links",
-      "description": "Adds support for opening custom twitter links such as vxtwitter, fxtwitter, and fixupx within the app. These will have to be manually enabled under the \"Open by default\" section in the app info!",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": [
-        {
-          "key": "customLinkHosts",
-          "title": "Custom sharing domains",
-          "description": "The custom sharing domains to register to be opened in Twitter",
-          "required": true,
-          "type": "java.util.List<java.lang.String> (Kotlin reflection is not available)",
-          "default": [
-            "vxtwitter.com",
-            "fixvx.com",
-            "fxtwitter.com",
-            "fixupx.com",
-            "twittpr.com",
-            "xcancel.com"
-          ],
-          "values": null
-        },
-        {
-          "key": "unofficialInstanceLinks",
-          "title": "Include unofficial vxtwitter/fxtwitter instance links",
-          "description": "Links might look unhinged/NSFW",
-          "required": false,
-          "type": "boolean (Kotlin reflection is not available)",
-          "default": false,
-          "values": null
-        }
-      ]
-    },
-    {
-      "name": "Hidden chats",
-      "description": "Adds an option to the chat menu that moves the chat to a private inbox, opened from Piko settings.",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide Banner",
-      "description": "Hide new post banner",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide Community Notes",
-      "description": null,
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide FAB",
-      "description": "Adds an option to hide Floating action button",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide FAB Menu Buttons",
-      "description": null,
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide Live Threads",
-      "description": null,
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide Recommended Users",
-      "description": "Hide recommended users that pops up when you follow someone",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide Reels comment bar",
-      "description": "Hides the comment bar at the bottom of Reels",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide badges from navigation bar icons",
-      "description": "Hides notification nudges & counts from navigation bar icons",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide bookmark icon in timeline",
-      "description": null,
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide community badges",
-      "description": null,
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide feed posts",
-      "description": "Hides posts from the home feed",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide follow button",
-      "description": "Hides the follow button on feed posts, reels and stories.",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide followed by context",
-      "description": "Hides followed by context under profile",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide group creation button on sharesheet",
-      "description": null,
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide hidden replies",
-      "description": null,
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide hidden requests",
-      "description": "Hides the hidden requests (spam) button in the message requests page",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide immersive player",
-      "description": "Removes swipe up for more videos in video player",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide like buttons",
-      "description": "Hides like buttons on posts, reels and stories",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide notes tray",
-      "description": "Hides notes tray in DM section",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide nudge button",
-      "description": "Hides follow/subscribe/follow back buttons on posts",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide post metrics",
-      "description": "Hides like, reposts etc counts.",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide promote button",
-      "description": "Hides promote button under self posts",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide recommendation items",
-      "description": "Adds options to hide recommendation items such as \"Who to follow\" and \"Today's news\" in timeline, search, and replies.",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide reshare button",
-      "description": "Hides the reshare button on posts and reels",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide save buttons",
-      "description": "Hides save buttons on posts and reels",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide share button",
-      "description": "Hides the share button on posts, reels and stories",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide stories tray",
-      "description": "Hides stories tray from main feed.",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hide suggested content",
-      "description": "Hides suggested stories, reels, threads (Suggested posts will still be shown).",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Hook feature flag",
-      "description": null,
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Import/Export login token",
-      "description": "Adds an feature to export and import the token of accounts. This is useful when logging in on your second device or when re-installing piko.",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Improve image viewing",
-      "description": "Fetches max resolution images from server.",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Inbox lock",
-      "description": "Asks for your fingerprint, face or screen lock before the inbox is shown.",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Legacy share links",
-      "description": "Brings back username on post share links. Works post 11.4x.xx",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Limit feed to following profiles",
-      "description": "Filters the home feed to display only content from profiles you follow.",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Log server response",
-      "description": "Log json responses received from server",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Loop story",
-      "description": "Replay the current story when it ends",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Make ephemeral media permanent",
-      "description": "Changes unexpired view once, view twice media to permanent view.",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Mark chat as read manually",
-      "description": "Adds option to mark a thread aka message as read manually",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "More information on profile",
-      "description": "Adds more details on the profile page",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "More options",
-      "description": "Adds an overflow menu button to get more options on post/reels/stories, like copy description, copy username etc",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "More options on profile",
-      "description": "Adds a new button to handle user related data like copy handle, download profile picture etc",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.instagram.android",
-          "name": "Instagram",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#FC483C",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "458.0.0.58.163",
-              "versionCodes": {
-                "ARM64_V8A": 386421780
-              },
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Native downloader",
-      "description": "Requires X 11.0.0-release.0 or higher.",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Native reader mode",
-      "description": "Requires X 11.0.0-release.0 or higher.",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "Native translator",
-      "description": "Requires X 11.0.0-release.0 or higher.",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.19.1-release.0",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "NewX: Browse tweet object",
-      "description": "Adds a debug option to browse the tweet object in NewX post menus.",
-      "default": false,
-      "category": "NewX patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "NewX",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.48.1-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            },
-            {
-              "version": "12.49.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
             },
             {
               "version": "12.50.0-prod.01",
               "versionCodes": null,
               "isExperimental": false,
-              "minSdk": 29,
+              "minSdk": 28,
               "description": null
             },
             {
               "version": "12.53.0-prod.01",
               "versionCodes": null,
               "isExperimental": false,
-              "minSdk": 29,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
               "description": null
             }
           ]
@@ -3291,8 +2369,8 @@
     {
       "name": "NewX: Client-side bookmark folders",
       "description": "Organize posts into local bookmark folders by long-pressing the bookmark icon, without X Premium.",
-      "default": true,
-      "category": "NewX patches",
+      "default": false,
+      "category": null,
       "compatiblePackages": [
         {
           "packageName": "com.twitter.android",
@@ -3307,28 +2385,35 @@
               "version": "12.48.1-prod.01",
               "versionCodes": null,
               "isExperimental": false,
-              "minSdk": 29,
+              "minSdk": 28,
               "description": null
             },
             {
               "version": "12.49.0-prod.01",
               "versionCodes": null,
               "isExperimental": false,
-              "minSdk": 29,
+              "minSdk": 28,
               "description": null
             },
             {
               "version": "12.50.0-prod.01",
               "versionCodes": null,
               "isExperimental": false,
-              "minSdk": 29,
+              "minSdk": 28,
               "description": null
             },
             {
               "version": "12.53.0-prod.01",
               "versionCodes": null,
               "isExperimental": false,
-              "minSdk": 29,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
               "description": null
             }
           ]
@@ -3339,8 +2424,8 @@
     {
       "name": "NewX: Clone",
       "description": "Changes the package name and the app name. This allows you to install the patched X alongside the original X or other patched X.",
-      "default": false,
-      "category": "NewX patches",
+      "default": true,
+      "category": null,
       "compatiblePackages": [
         {
           "packageName": "com.twitter.android",
@@ -3355,28 +2440,35 @@
               "version": "12.48.1-prod.01",
               "versionCodes": null,
               "isExperimental": false,
-              "minSdk": 29,
+              "minSdk": 28,
               "description": null
             },
             {
               "version": "12.49.0-prod.01",
               "versionCodes": null,
               "isExperimental": false,
-              "minSdk": 29,
+              "minSdk": 28,
               "description": null
             },
             {
               "version": "12.50.0-prod.01",
               "versionCodes": null,
               "isExperimental": false,
-              "minSdk": 29,
+              "minSdk": 28,
               "description": null
             },
             {
               "version": "12.53.0-prod.01",
               "versionCodes": null,
               "isExperimental": false,
-              "minSdk": 29,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
               "description": null
             }
           ]
@@ -3406,246 +2498,6 @@
     {
       "name": "NewX: Crash logs",
       "description": "Saves crash logs and shows a notification with share and copy actions.",
-      "default": true,
-      "category": "NewX patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "NewX",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.48.1-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            },
-            {
-              "version": "12.49.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            },
-            {
-              "version": "12.50.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            },
-            {
-              "version": "12.53.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "NewX: Custom font",
-      "description": "Customise font style",
-      "default": true,
-      "category": "NewX patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "NewX",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.48.1-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            },
-            {
-              "version": "12.49.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            },
-            {
-              "version": "12.50.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.53.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "NewX: Custom sharing domain",
-      "description": "Allows for using domains like fxtwitter when sharing tweets/posts.",
-      "default": true,
-      "category": "NewX patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "NewX",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.48.1-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            },
-            {
-              "version": "12.49.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            },
-            {
-              "version": "12.50.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            },
-            {
-              "version": "12.53.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "NewX: Client-side bookmark folders",
-      "description": "Organize posts into local bookmark folders by long-pressing the bookmark icon, without X Premium.",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "NewX",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.48.1-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.49.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.50.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.53.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "NewX: Customize inline actions",
-      "description": "Lets you hide selected actions from NewX post action bars.",
-      "default": true,
-      "category": "NewX patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "NewX",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.48.1-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            },
-            {
-              "version": "12.49.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            },
-            {
-              "version": "12.50.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            },
-            {
-              "version": "12.53.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "NewX: Clone",
-      "description": "Changes the package name and the app name. This allows you to install the patched X alongside the original X or other patched X.",
       "default": false,
       "category": null,
       "compatiblePackages": [
@@ -3685,117 +2537,9 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "NewX: Customize navigation bar",
-      "description": "Reorder, hide, and replace NewX bottom navigation bar items.",
-      "default": true,
-      "category": "NewX patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "NewX",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.48.1-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
             },
             {
-              "version": "12.49.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            },
-            {
-              "version": "12.50.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            },
-            {
-              "version": "12.53.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 29,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": [
-        {
-          "key": "packageName",
-          "title": "Package name",
-          "description": "A new package name for the patched app.",
-          "required": true,
-          "type": "java.lang.String (Kotlin reflection is not available)",
-          "default": "com.twitter.android.piko",
-          "values": null
-        },
-        {
-          "key": "appName",
-          "title": "App name",
-          "description": "A new app name (label). Entering \"X\" will skip changing the app name.",
-          "required": true,
-          "type": "java.lang.String (Kotlin reflection is not available)",
-          "default": "X Piko",
-          "values": null
-        }
-      ]
-    },
-    {
-      "name": "NewX: Crash logs",
-      "description": "Saves crash logs and shows a notification with share and copy actions.",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "NewX",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.48.1-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.49.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.50.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.53.0-prod.01",
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -3809,7 +2553,7 @@
     {
       "name": "NewX: Custom font",
       "description": "Customise font style",
-      "default": true,
+      "default": false,
       "category": null,
       "compatiblePackages": [
         {
@@ -3844,6 +2588,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -3857,7 +2608,7 @@
     {
       "name": "NewX: Custom sharing domain",
       "description": "Allows for using domains like fxtwitter when sharing tweets/posts.",
-      "default": true,
+      "default": false,
       "category": null,
       "compatiblePackages": [
         {
@@ -3892,6 +2643,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -3944,6 +2702,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -3988,6 +2753,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -4040,6 +2812,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -4047,8 +2826,8 @@
       "options": []
     },
     {
-      "name": "NewX: Enable quality-of-life feature flags",
-      "description": "Enables profile Photos and Videos tabs and sharing post screenshots.",
+      "name": "NewX: Customize navigation bar",
+      "description": "Reorder, hide, and replace NewX bottom navigation bar items.",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -4084,6 +2863,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -4136,6 +2922,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -4180,6 +2973,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -4232,6 +3032,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -4276,6 +3083,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -4328,6 +3142,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -4372,6 +3193,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -4424,6 +3252,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -4468,6 +3303,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -4520,6 +3362,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -4529,7 +3378,7 @@
     {
       "name": "NewX: Filter For You by topic",
       "description": "Restricts the NewX For You timeline to selected topics.",
-      "default": true,
+      "default": false,
       "category": null,
       "compatiblePackages": [
         {
@@ -4564,6 +3413,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -4577,7 +3433,7 @@
     {
       "name": "NewX: Filter posts by keyword",
       "description": "Filters NewX posts using user-defined words and phrases.",
-      "default": true,
+      "default": false,
       "category": null,
       "compatiblePackages": [
         {
@@ -4612,6 +3468,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -4664,6 +3527,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -4708,6 +3578,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -4760,6 +3637,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -4804,6 +3688,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -4856,6 +3747,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -4865,7 +3763,7 @@
     {
       "name": "NewX: Hide compose button",
       "description": "Hides the floating compose button on NewX timelines.",
-      "default": true,
+      "default": false,
       "category": null,
       "compatiblePackages": [
         {
@@ -4900,6 +3798,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -4952,6 +3857,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -4996,6 +3908,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -5048,6 +3967,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -5096,6 +4022,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -5105,7 +4038,7 @@
     {
       "name": "NewX: Hide posts by verified account type",
       "description": "Hides posts and replies authored by selected timeline-reported verification types.",
-      "default": true,
+      "default": false,
       "category": null,
       "compatiblePackages": [
         {
@@ -5140,6 +4073,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -5192,6 +4132,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -5236,6 +4183,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -5288,6 +4242,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -5332,6 +4293,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -5384,6 +4352,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -5428,6 +4403,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -5480,6 +4462,68 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "NewX: Open system share directly",
+      "description": "Open Android's share sheet directly from the Share button on a post.",
+      "default": true,
+      "category": "Experimental",
+      "compatiblePackages": [
+        {
+          "packageName": "com.twitter.android",
+          "name": "NewX",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#000000",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "12.48.1-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.49.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.50.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -5524,6 +4568,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -5576,6 +4627,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -5620,6 +4678,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -5672,6 +4737,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -5716,6 +4788,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -5768,6 +4847,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -5812,6 +4898,13 @@
             },
             {
               "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
@@ -5864,6 +4957,13 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
             }
           ]
         }
@@ -5912,32 +5012,12 @@
               "isExperimental": false,
               "minSdk": 28,
               "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "No shortened URL",
-      "description": "Get rid of t.co short urls.",
-      "default": true,
-      "category": "Old patches",
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "Twitter",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
+            },
             {
-              "version": "12.57.0-alpha.02",
+              "version": "12.54.3-prod.01",
               "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": 32,
+              "isExperimental": false,
+              "minSdk": 28,
               "description": null
             }
           ]
@@ -5989,24 +5069,10 @@
               "description": null
             },
             {
-              "version": "12.54.2-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
               "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.57.0-alpha.02",
-              "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": 32,
               "description": null
             }
           ]
@@ -6058,24 +5124,10 @@
               "description": null
             },
             {
-              "version": "12.54.2-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
               "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.57.0-alpha.02",
-              "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": 32,
               "description": null
             }
           ]
@@ -6086,7 +5138,7 @@
     {
       "name": "NewX: Show poll results",
       "description": "Adds an option to show NewX poll results without voting.",
-      "default": true,
+      "default": false,
       "category": null,
       "compatiblePackages": [
         {
@@ -6127,24 +5179,10 @@
               "description": null
             },
             {
-              "version": "12.54.2-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
               "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.57.0-alpha.02",
-              "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": 32,
               "description": null
             }
           ]
@@ -6196,93 +5234,10 @@
               "description": null
             },
             {
-              "version": "12.54.2-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
               "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.57.0-alpha.02",
-              "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": 32,
-              "description": null
-            }
-          ]
-        }
-      ],
-      "options": []
-    },
-    {
-      "name": "NewX: Theme",
-      "description": "Chooses between the original NewX colors and the Material You, high-contrast, and Dim themes.",
-      "default": true,
-      "category": null,
-      "compatiblePackages": [
-        {
-          "packageName": "com.twitter.android",
-          "name": "NewX",
-          "description": null,
-          "apkFileType": "APKM",
-          "appIconColor": "#000000",
-          "signatures": null,
-          "formFactor": "MOBILE",
-          "targets": [
-            {
-              "version": "12.48.1-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.49.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.50.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.53.0-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.54.2-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.54.3-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.57.0-alpha.02",
-              "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": 32,
               "description": null
             }
           ]
@@ -6293,7 +5248,7 @@
     {
       "name": "NewX: Translator",
       "description": "Adds a Translate post-menu option and optional inline translation with free or custom translators (Google, FxTwitter, OpenAI-compatible, DeepL, LibreTranslate).",
-      "default": true,
+      "default": false,
       "category": null,
       "compatiblePackages": [
         {
@@ -6334,24 +5289,10 @@
               "description": null
             },
             {
-              "version": "12.54.2-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
               "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.57.0-alpha.02",
-              "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": 32,
               "description": null
             }
           ]
@@ -6403,24 +5344,10 @@
               "description": null
             },
             {
-              "version": "12.54.2-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
               "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.57.0-alpha.02",
-              "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": 32,
               "description": null
             }
           ]
@@ -6472,24 +5399,10 @@
               "description": null
             },
             {
-              "version": "12.54.2-prod.01",
-              "versionCodes": null,
-              "isExperimental": false,
-              "minSdk": 28,
-              "description": null
-            },
-            {
               "version": "12.54.3-prod.01",
               "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
-              "description": null
-            },
-            {
-              "version": "12.57.0-alpha.02",
-              "versionCodes": null,
-              "isExperimental": true,
-              "minSdk": 32,
               "description": null
             }
           ]
@@ -6643,6 +5556,61 @@
       "options": []
     },
     {
+      "name": "Restore scrollbar",
+      "description": "Bring back the classic right-edge scrollbar on Following.",
+      "default": true,
+      "category": "Experimental",
+      "compatiblePackages": [
+        {
+          "packageName": "com.twitter.android",
+          "name": "NewX",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#000000",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "12.48.1-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.49.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.50.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
       "name": "Resume Reels after scrolling",
       "description": "Resumes videos from where you left off when you scroll back to them in Reels",
       "default": true,
@@ -6662,6 +5630,61 @@
               "versionCodes": {
                 "ARM64_V8A": 386421780
               },
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Reverse bar auto-hide",
+      "description": "Reverse the scroll direction that hides or shows the top bar and bottom navigation, including glass navigation.",
+      "default": true,
+      "category": "Experimental",
+      "compatiblePackages": [
+        {
+          "packageName": "com.twitter.android",
+          "name": "NewX",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#000000",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "12.48.1-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.49.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.50.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
               "description": null
@@ -6807,6 +5830,61 @@
               "versionCodes": {
                 "ARM64_V8A": 386421780
               },
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Startup crash report",
+      "description": "When selected, keep the last uncaught Java error during early app initialization on this device. Manually save it within 24 hours of capture.",
+      "default": true,
+      "category": "Experimental",
+      "compatiblePackages": [
+        {
+          "packageName": "com.twitter.android",
+          "name": "NewX",
+          "description": null,
+          "apkFileType": "APKM",
+          "appIconColor": "#000000",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "12.48.1-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.49.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.50.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.53.0-prod.01",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": 28,
+              "description": null
+            },
+            {
+              "version": "12.54.3-prod.01",
+              "versionCodes": null,
               "isExperimental": false,
               "minSdk": 28,
               "description": null
