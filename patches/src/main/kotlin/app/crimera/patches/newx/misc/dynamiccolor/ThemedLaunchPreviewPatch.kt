@@ -1,5 +1,8 @@
 package app.crimera.patches.newx.misc.dynamiccolor
 
+import app.crimera.patches.newx.misc.inlineactions.controlFlowSuccessors
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import app.crimera.bytecode.insertHook
 import app.crimera.bytecode.methodReference
 import app.crimera.patches.common.requireExactlyOne
@@ -9,6 +12,8 @@ import app.crimera.patches.newx.utils.Constants.EXTENSION_PACKAGE
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.mutableClassDefBy
+import app.morphe.patcher.patch.classDefForEach
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.resourceXml
 import app.morphe.patcher.patch.resourceXmlOrNull
@@ -24,34 +29,41 @@ import com.android.tools.smali.dexlib2.iface.reference.StringReference
 
 private const val LAUNCH_THEME = "Theme.X.SplashScreen"
 private const val BRIDGE = "$EXTENSION_PACKAGE/theme/ThemedLaunchPreview;"
-private const val NATIVE_MODE = "Lcom/x/android/theme/api/d;"
 private const val FOREGROUND = "android:colorForeground"
 private const val BACKGROUND = "windowSplashScreenBackground"
-private const val REVEAL_CONTROLLER = "Lcom/x/android/main/launchreveal/d;"
+private const val REVEAL_PACKAGE = "Lcom/x/android/main/launchreveal/"
 private const val SPLASH_VIEW = "Landroid/window/SplashScreenView;"
 // X renames these per build; the parameter shapes are stable.
-private const val REVEAL_OWNER = "Lcom/x/launchreveal/o;->"
+private const val REVEAL_OWNER = "Lcom/x/launchreveal/"
 private const val REVEAL_DRAW = "(${SPLASH_VIEW}IILkotlin/jvm/functions/Function1;)V"
 private const val REVEAL_DISMISS = "(${SPLASH_VIEW}Lkotlin/jvm/functions/Function0;)V"
-private const val STOCK_APP_BACKGROUND_ID = 0x7f06001e
 
 /** Private dependency of the existing scheduled theme patch, not a separate Manager choice. */
 internal val themedLaunchPreviewPatch = patch {
     dependsOn(newXExtensionPatch)
     execute {
-        val resume = requireExactlyOne("NewX MainActivity resume", Fingerprint(
-            definingClass = "Lcom/x/android/main/MainActivity;", name = "onResume",
-            returnType = "V", parameters = emptyList(),
-        ).scopedMatchAll()).method
-        val exit = requireExactlyOne("NewX MainActivity resume exit", resume.instructions.indices.filter { i ->
-            resume.instructions[i].opcode == Opcode.RETURN_VOID
-        })
+        // 12.50+ overrides onResume in MainActivity. Older builds only override onStart.
+        val main = mutableClassDefBy("Lcom/x/android/main/MainActivity;")
+        fun lifecycle(name: String) = main.methods.filter {
+            it.name == name && it.returnType == "V" && it.parameterTypes.isEmpty() &&
+                it.implementation != null
+        }
+        val onResume = lifecycle("onResume")
+        val resume = requireExactlyOne("NewX MainActivity resume", onResume.ifEmpty { lifecycle("onStart") })
         if (resume.instructions.firstOrNull()?.opcode != Opcode.INVOKE_SUPER) {
             throw PatchException("NewX MainActivity resume contract moved")
         }
+        // Only onResume keeps its single exit. onStart returns early, so hook right after super.
+        val exit = if (onResume.isEmpty()) 1 else requireExactlyOne("NewX MainActivity resume exit",
+            resume.instructions.indices.filter { i -> resume.instructions[i].opcode == Opcode.RETURN_VOID })
         resume.insertHook(exit, relocateBranchTargets = true) {
             invokeStatic(methodReference("$BRIDGE->resume(Landroid/app/Activity;)V"), resume.p0Register)
         }
+
+        // X renames the schedule enum, its parser and the flow methods between builds. The
+        // "dark_mode_state" preference key and the call shapes stay.
+        val schedule = nativeScheduleSetter()
+        val nativeMode = schedule.parameterTypes.single().toString()
 
         val nativeInit = requireExactlyOne("native schedule initialization", Fingerprint(
             definingClass = "Lcom/x/android/theme/impl/a;", name = "<init>", returnType = "V",
@@ -59,35 +71,96 @@ internal val themedLaunchPreviewPatch = patch {
         ).scopedMatchAll()).method
         val initCode = nativeInit.instructions
         val convert = requireExactlyOne("native stored schedule conversion", initCode.indices.filter { i ->
-            initCode[i].getReference<MethodReference>()?.toString() ==
-                "Lcom/x/android/theme/api/c;->a(Ljava/lang/String;)$NATIVE_MODE"
+            initCode[i].getReference<MethodReference>()?.toString().orEmpty()
+                .endsWith("->a(Ljava/lang/String;)$nativeMode")
         })
         val firstStateWrite = initCode.getOrNull(convert + 2) as? FiveRegisterInstruction
             ?: throw PatchException("X native stored schedule StateFlow call moved")
         if (initCode.getOrNull(convert + 1)?.opcode != Opcode.MOVE_RESULT_OBJECT ||
             firstStateWrite.registerCount != 2 ||
-            !firstStateWrite.getReference<MethodReference>().isFlowCall("setValue", "(Ljava/lang/Object;)V")
+            !firstStateWrite.getReference<MethodReference>().isFlowCall("(Ljava/lang/Object;)V") ||
+            (initCode[convert + 1] as OneRegisterInstruction).registerA != firstStateWrite.registerD
         ) throw PatchException("X native stored schedule StateFlow signature moved")
         val initialState = firstStateWrite.registerD
+        // That write must go to the very flow the setter updates, not to a neighbouring one.
+        val scheduleField = requireExactlyOne("X native schedule flow field", schedule.instructions.mapNotNull {
+            it.getReference<FieldReference>()?.takeIf { field ->
+                field.definingClass == "Lcom/x/android/theme/impl/a;" &&
+                    field.type.startsWith("Lkotlinx/coroutines/flow/")
+            }?.toString()
+        }.distinct())
+        val receiver = firstStateWrite.registerC
+        val bound = (0 until convert + 2).lastOrNull { i ->
+            initCode[i].getReference<FieldReference>()?.toString() == scheduleField &&
+                (initCode[i] as? TwoRegisterInstruction)?.registerA == receiver
+        } ?: throw PatchException("X initial schedule flow is not the stored schedule field")
+        if ((initCode[bound] as TwoRegisterInstruction).registerB != nativeInit.p0Register) {
+            throw PatchException("X initial schedule flow belongs to another instance")
+        }
+        if ((bound + 1 until convert + 2).any { i ->
+                initCode[i].opcode.setsRegister() && (initCode[i] as? OneRegisterInstruction)?.registerA == receiver
+            }) throw PatchException("X initial schedule flow register is reused")
+        val initSuccessors = nativeInit.controlFlowSuccessors()
+            ?: throw PatchException("X theme manager constructor cannot be decoded")
+        // Nothing may jump between the field access, the conversion and the initial write.
+        if ((bound + 1..convert + 2).any { target ->
+                initSuccessors.indices.filter { target in initSuccessors[it] } != listOf(target - 1)
+            } || initCode.count { it.opcode == Opcode.IPUT_OBJECT &&
+                it.getReference<FieldReference>()?.toString() == scheduleField } != 1
+        ) throw PatchException("X initial schedule flow can be bypassed or replaced")
         nativeInit.insertHook(convert + 3, excludedRegisters = listOf(initialState), relocateBranchTargets = false) {
             invokeStatic(methodReference("$BRIDGE->nativeModeChanged(Ljava/lang/Object;)V"), initialState)
         }
 
-        val schedule = requireExactlyOne("X native theme schedule setter", Fingerprint(
-            definingClass = "Lcom/x/android/theme/impl/a;", name = "c", returnType = "V",
-            parameters = listOf(NATIVE_MODE),
-        ).scopedMatchAll()).method
         val setter = schedule.instructions
         val ret = requireExactlyOne("X native theme schedule commit exit", setter.indices.filter { i ->
             setter[i].opcode == Opcode.RETURN_VOID
         })
-        if (setter.none { it.getReference<StringReference>()?.string == "dark_mode_state" } ||
-            setter.getOrNull(ret - 1)?.getReference<MethodReference>()?.toString() != "Lcom/x/common/api/p;->apply()V" ||
-            setter.getOrNull(ret - 4)?.getReference<MethodReference>()?.toString() != "$NATIVE_MODE->getPrefValue()Ljava/lang/String;"
+        if (setter.getOrNull(ret - 1)?.getReference<MethodReference>()?.toString() != "Lcom/x/common/api/p;->apply()V" ||
+            setter.getOrNull(ret - 4)?.getReference<MethodReference>()?.toString() != "$nativeMode->getPrefValue()Ljava/lang/String;"
         ) throw PatchException("X native theme schedule storage contract moved")
         val stateWrite = requireExactlyOne("X native schedule StateFlow update", (0 until ret - 4).filter { i ->
-            setter[i].getReference<MethodReference>().isFlowCall("g", "(Ljava/lang/Object;Ljava/lang/Object;)Z")
+            setter[i].getReference<MethodReference>().isFlowCall("(Ljava/lang/Object;Ljava/lang/Object;)Z")
         })
+        // The write is flow.compareAndSet(null, newMode) on the schedule field. In straight-line code
+        // the last write to each argument register is what the call receives. A null expectation
+        // cannot fail, and with no branches the preference write always follows.
+        val successors = schedule.controlFlowSuccessors()
+        if (successors == null || schedule.implementation!!.tryBlocks.isNotEmpty() ||
+            (0 until setter.lastIndex).any { successors[it] != listOf(it + 1) }
+        ) throw PatchException("X native theme schedule setter is no longer straight-line")
+        fun lastWrite(register: Int) = (0 until stateWrite).lastOrNull { i ->
+            val written = (setter[i] as? OneRegisterInstruction)?.registerA ?: return@lastOrNull false
+            setter[i].opcode.setsRegister() &&
+                (written == register || setter[i].opcode.setsWideRegister() && written + 1 == register)
+        }
+        val write = setter[stateWrite] as? FiveRegisterInstruction
+        if (write?.registerCount != 3 ||
+            lastWrite(write.registerC)?.let { i ->
+                setter[i].opcode == Opcode.IGET_OBJECT &&
+                    (setter[i] as TwoRegisterInstruction).registerB == schedule.p0Register &&
+                    setter[i].getReference<FieldReference>()?.toString() == scheduleField
+            } != true ||
+            lastWrite(write.registerD)?.let { i -> (setter[i] as? NarrowLiteralInstruction)?.narrowLiteral == 0 } != true ||
+            write.registerE != schedule.p0Register + 1 || lastWrite(write.registerE) != null ||
+            setter[stateWrite + 1].opcode == Opcode.MOVE_RESULT
+        ) throw PatchException("X native schedule StateFlow write does not publish the new mode")
+        // The call must be the flow's own unconditional write: the value setter the constructor uses
+        // (renamed on some builds) is that same method with a literal null expectation.
+        val target = setter[stateWrite].getReference<MethodReference>()!!
+        val initialWrite = firstStateWrite.getReference<MethodReference>()!!
+        val own = mutableClassDefBy(target.definingClass).methods.filter {
+            it.name == initialWrite.name && it.returnType == "V" &&
+                it.parameterTypes.map(CharSequence::toString) == listOf("Ljava/lang/Object;")
+        }.singleOrNull()?.takeIf { initialWrite.definingClass == target.definingClass }?.instructions?.toList()
+        val delegate = own?.indices?.singleOrNull { i ->
+            own[i].getReference<MethodReference>()?.toString() == target.toString()
+        }
+        val call = delegate?.let { own[it] as? FiveRegisterInstruction }
+        if (own == null || call == null || (0 until delegate).lastOrNull { i ->
+                (own[i] as? OneRegisterInstruction)?.registerA == call.registerD && own[i].opcode.setsRegister()
+            }?.let { (own[it] as? NarrowLiteralInstruction)?.narrowLiteral == 0 } != true
+        ) throw PatchException("X schedule StateFlow write is no longer the flow's unconditional setValue")
         // Schedule is now effective in the native flow. The enum is still in p1, before
         // the original preference conversion reuses its register for the string value.
         val state = schedule.p0Register + 1
@@ -112,7 +185,20 @@ internal val themedLaunchPreviewPatch = patch {
             invokeStatic(methodReference("$BRIDGE->beforeSettingsRestart(Landroid/content/Context;)V"), start.registerC)
         }
 
-        matchNativeRevealToSplashFill()
+        // The color the splash theme itself names, looked up in this build's resource table, so the
+        // reveal hook only accepts the load of that exact color.
+        val splashColor = resourceXml("res/values/styles.xml").use { doc ->
+            doc.resource(LAUNCH_THEME).children("item").toList()
+                .singleOrNull { it.attribute("name") == BACKGROUND }?.text
+        }?.takeIf { it.startsWith("@color/") }?.removePrefix("@color/")
+            ?: throw PatchException("X splash theme background color moved")
+        val splashColorId = resourceXml("res/values/public.xml").use { doc ->
+            doc.elements("public").toList().singleOrNull {
+                it.attribute("type") == "color" && it.attribute("name") == splashColor
+            }?.attribute("id")
+        }?.removePrefix("0x")?.toLongOrNull(16)?.toInt()
+            ?: throw PatchException("X splash background color has no resource id: $splashColor")
+        matchNativeRevealToSplashFill(splashColorId)
 
         resourceXml("res/values/styles.xml").use { doc ->
             doc.resource(LAUNCH_THEME).item(FOREGROUND, "#FFFFFFFF")
@@ -143,16 +229,35 @@ internal val themedLaunchPreviewPatch = patch {
     }
 }
 
-private fun MethodReference?.isFlowCall(name: String, shape: String): Boolean =
-    this != null && definingClass.startsWith("Lkotlinx/coroutines/flow/") && this.name == name &&
-        toString().endsWith(shape)
+private fun MethodReference?.isFlowCall(shape: String): Boolean =
+    this != null && definingClass.startsWith("Lkotlinx/coroutines/flow/") && toString().endsWith(shape)
+
+/** The theme manager's setter that stores the dark mode schedule, found by its preference key. */
+internal fun nativeScheduleSetter() = requireExactlyOne("X native theme schedule setter",
+    mutableClassDefBy("Lcom/x/android/theme/impl/a;").methods.filter { method ->
+        method.returnType == "V" && method.parameterTypes.size == 1 &&
+            method.implementation?.instructions?.any {
+                it.getReference<StringReference>()?.string == "dark_mode_state"
+            } == true
+    })
 
 /** The platform preview is already themed. Only pass its colors into X's custom exit renderer. */
-private fun matchNativeRevealToSplashFill() {
-    val callback = requireExactlyOne("NewX splash exit callback", Fingerprint(
-        definingClass = REVEAL_CONTROLLER, name = "c", returnType = "V",
-        parameters = listOf(REVEAL_CONTROLLER, SPLASH_VIEW),
-    ).scopedMatchAll()).method
+private fun matchNativeRevealToSplashFill(splashBackground: Int) {
+    // The controller class is renamed between builds. It is the one static launch-reveal method
+    // that takes its own class and the platform splash view.
+    val controllers = mutableListOf<Pair<String, String>>()
+    classDefForEach { classDef ->
+        if (classDef.type.startsWith(REVEAL_PACKAGE)) classDef.methods.forEach {
+            if (it.returnType == "V" &&
+                it.parameterTypes.map(CharSequence::toString) == listOf(classDef.type, SPLASH_VIEW)
+            ) controllers += classDef.type to it.name
+        }
+    }
+    val (controller, name) = requireExactlyOne("NewX splash exit callback", controllers)
+    val callback = requireExactlyOne("NewX splash exit callback body",
+        mutableClassDefBy(controller).methods.filter {
+            it.name == name && it.parameterTypes.map(CharSequence::toString) == listOf(controller, SPLASH_VIEW)
+        })
     val code = callback.instructions
     val reveal = requireExactlyOne("NewX custom splash reveal", code.indices.filter { i ->
         code[i].opcode == Opcode.INVOKE_STATIC && code[i].getReference<MethodReference>()?.toString().orEmpty()
@@ -172,7 +277,8 @@ private fun matchNativeRevealToSplashFill() {
     val bgResult = code.getOrNull(reveal - 4)
     val stockForeground = code.getOrNull(reveal - 1)
     if (call.registerCount != 4 || setOf(view, bg, fg, call.registerF).size != 4 ||
-        resource?.opcode != Opcode.CONST || (resource as? NarrowLiteralInstruction)?.narrowLiteral != STOCK_APP_BACKGROUND_ID ||
+        resource?.opcode != Opcode.CONST ||
+        (resource as? NarrowLiteralInstruction)?.narrowLiteral != splashBackground ||
         getColor?.opcode != Opcode.INVOKE_VIRTUAL || getColor.registerCount != 2 ||
         getColor.getReference<MethodReference>()?.toString() != "Landroid/content/Context;->getColor(I)I" ||
         (resource as? OneRegisterInstruction)?.registerA != getColor.registerD ||

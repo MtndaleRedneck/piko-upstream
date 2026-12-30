@@ -41,7 +41,7 @@ public final class CharcoalThemeChooser {
 
     /** Compose state factory class and method, then the composer's local read, replaced by the patch. */
     private static String hostNames() {
-        return "androidx.compose.runtime.i|y|m";
+        return "unbound|unbound|unbound";
     }
 
     private static final int ROW_DARK = 0;

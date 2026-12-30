@@ -55,7 +55,8 @@ data class AggregateRegistryRead(
     val location: String,
 )
 
-private val VERSION_SPLIT_THEME_IDS = setOf("newx.theme.dark_style", "newx.theme.dynamic_like")
+// Registered by the extension at load time, because only some app versions show it.
+private val RUNTIME_REGISTERED_SETTINGS = mapOf("newx.theme.dynamic_like" to AggregateSettingType.BOOLEAN)
 
 internal object SettingsAggregateValidator {
     fun validate(
@@ -66,7 +67,6 @@ internal object SettingsAggregateValidator {
         require(catalogs.isNotEmpty()) { "No NewX settings contributions were discovered" }
 
         val errors = mutableListOf<String>()
-        val sharedThemeIds = mutableSetOf<String>()
         val settings = linkedMapOf<String, AggregateSetting>()
         val groups = linkedMapOf<String, AggregateGroup>()
 
@@ -92,11 +92,7 @@ internal object SettingsAggregateValidator {
                     is AggregateSettingNode -> {
                         val setting = node.setting
                         val previous = settings.putIfAbsent(setting.id, setting)
-                        // The two theme patches target different app versions, so only one is ever
-                        // applied, and they share these IDs to keep the saved choice.
-                        val versionSplit = setting.id in VERSION_SPLIT_THEME_IDS &&
-                            previous?.type == setting.type && sharedThemeIds.add(setting.id)
-                        if (previous != null && !versionSplit) {
+                        if (previous != null) {
                             errors += "Duplicate NewX setting ID across contributions: ${setting.id}"
                         }
                         if (setting.id in groups) {
@@ -113,15 +109,15 @@ internal object SettingsAggregateValidator {
         catalogs.flatMap(AggregateCatalog::categories).forEach(::visitGroup)
 
         registryReads.forEach { read ->
-            val definition = settings[read.id]
-            if (definition == null) {
+            val definitionType = settings[read.id]?.type ?: RUNTIME_REGISTERED_SETTINGS[read.id]
+            if (definitionType == null) {
                 errors += "Unknown NewX registry read ${read.id} at ${read.location}"
                 return@forEach
             }
-            if (definition.type != read.type) {
+            if (definitionType != read.type) {
                 errors +=
                     "NewX registry read type mismatch for ${read.id} at ${read.location}: " +
-                        "${read.type} reader, ${definition.type} definition"
+                        "${read.type} reader, $definitionType definition"
             }
         }
 

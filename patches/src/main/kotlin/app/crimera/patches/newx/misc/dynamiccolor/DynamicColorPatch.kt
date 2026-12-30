@@ -1,5 +1,6 @@
 package app.crimera.patches.newx.misc.dynamiccolor
 
+import app.morphe.patcher.patch.packageMetadata
 import app.crimera.patches.newx.timeline.resolveRememberContract
 import app.crimera.patches.newx.timeline.resolveSnapshotState
 import com.android.tools.smali.dexlib2.util.MethodUtil
@@ -185,7 +186,11 @@ private const val THEME_CHARCOAL_DESIGN = "charcoal_design"
 private const val THEME_CHARCOAL_DARKER = "charcoal_darker"
 private const val THEME_SETTING = "newx.theme.dark_style"
 private const val NATIVE_DARK_THEME_SETTING = "newx.theme.native_dark_picker"
-private val CHARCOAL_VERIFIED_VERSIONS = setOf("12.53.0-prod.01", "12.54.3-prod.01")
+private val CHARCOAL_VERIFIED_VERSIONS = setOf(
+    "12.48.1-prod.01", "12.49.0-prod.01", "12.50.0-prod.01", "12.53.0-prod.01", "12.54.3-prod.01",
+)
+/** Builds that offered the Like color switch under "NewX: Theme". They keep it with the new menu. */
+private val LIKE_TOGGLE_VERSIONS = setOf("12.48.1-prod.01", "12.49.0-prod.01", "12.50.0-prod.01")
 
 /** Static-sRGB surface slots in the shared Horizon constructor; foreground and media roles are omitted. */
 private val CHARCOAL_HORIZON_ROLES = mapOf(
@@ -256,17 +261,6 @@ private data class ResolvedLottieRenderer(
 )
 
 @Suppress("unused")
-val dynamicColorPatch = patch(
-    name = "NewX: Theme",
-    description = "Chooses between the original NewX colors and the Material You, high-contrast, and Dim themes.",
-) {
-    unsupportedOnMount()
-    compatibleWith(themeCompatibility(scheduled = false))
-    category("NewX patches")
-    configureThemePatch(scheduled = false)
-}
-
-@Suppress("unused")
 val scheduledDarkThemesPatch = patch(
     name = "Add Dim and Charcoal dark modes",
     description = "Choose light and dark backgrounds separately and combine them with Material You accents in X's theme picker.",
@@ -299,10 +293,6 @@ private fun PatchDefinition.configureThemePatch(scheduled: Boolean) {
                         choice(THEME_CONTRAST, "piko_newx_theme_contrast"),
                         choice(THEME_DIM, if (scheduled) "piko_newx_dark_theme_dim" else "piko_newx_theme_dim"),
                     ),
-                )
-                toggle(
-                    id = "newx.theme.dynamic_like", strings = settingStrings("piko_newx_dynamic_color_like"),
-                    order = 200, defaultValue = false, rebootApp = true, visible = !scheduled,
                 )
                 if (scheduled) {
                     singleChoice(
@@ -337,7 +327,18 @@ private fun PatchDefinition.configureThemePatch(scheduled: Boolean) {
     }
     execute {
             val charcoal = scheduled
-            if (charcoal) installCharcoalThemeChooser()
+            if (charcoal) {
+                installCharcoalThemeChooser()
+                // The Like switch is registered at load time: only builds that already had it show it.
+                val register = if (packageMetadata.versionName in LIKE_TOGGLE_VERSIONS) {
+                    "registerLikeToggle"
+                } else {
+                    "registerHiddenLikeToggle"
+                }
+                SettingsRegistrationState.inject {
+                    invokeStatic(methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->$register()V"))
+                }
+            }
             val providerMatches =
                 HorizonThemePaletteProviderFingerprint.scopedMatchAll()
             val provider =
@@ -396,8 +397,8 @@ private fun PatchDefinition.configureThemePatch(scheduled: Boolean) {
             if (!scheduled) patchInlineActionTints()
             patchTabTints(paletteDescriptor)
             if (scheduled) {
-                val sites = locateScheduledSites()
                 val scheme = xdsSchemeProperties()
+                val sites = locateScheduledSites(scheme)
                 patchScheduledNavBadgeTints(sites)
                 patchScheduledStockBlueAccents(sites)
                 patchScheduledTooltipAccent(sites, scheme)
@@ -421,10 +422,12 @@ private fun installCharcoalThemeChooser() {
     val chooser = "$EXTENSION_PACKAGE/theme/CharcoalThemeChooser;"
     SettingsRegistrationState.inject { invokeStatic(methodReference("$chooser->register()V")) }
     // 12.54 replaced X's Dark mode sheet with an Appearance screen, so the choices go there instead.
+    val scheduleMode = nativeScheduleSetter().parameterTypes.single().toString()
     val sheet = classDefByOrNull("Lcom/x/android/theme/impl/ui/a;")?.methods?.any {
-        it.parameterTypes.firstOrNull()?.toString() == "Lcom/x/android/theme/api/d;"
+        it.parameterTypes.firstOrNull()?.toString() == scheduleMode
     } == true
     if (sheet) installNativeDarkModeRows(chooser) else installAppearanceScreenRows(chooser)
+    bindThemeChooserHost(chooser)
     // Keep legacy metadata for backups, but never display those values in the old Appearance control.
     val renderer = "Lapp/morphe/extension/crimera/settings/SettingsRenderer;"
     val item = "Lapp/morphe/extension/crimera/settings/SettingsNode\$SingleChoice;"
@@ -601,8 +604,13 @@ private fun installAppearanceScreenRows(chooser: String) {
     owner.methods.add(helper)
     method.addInstructions(call + 1,
         "invoke-static/range {v${start + 22} .. v${start + 22}}, ${owner.type}->$name($composer)V")
+}
 
-    // The rows redraw through a Compose state, whose factory X renames between builds.
+/**
+ * Both menus redraw the selected row through a Compose state, and both read the activity for the
+ * restart prompt. X renames those runtime members in every build.
+ */
+private fun bindThemeChooserHost(chooser: String) {
     val factory = resolveSnapshotState().factory
     val names = requireExactlyOne("Theme chooser name carrier",
         mutableClassDefBy(chooser).methods.filter { it.name == "hostNames" })
@@ -610,108 +618,184 @@ private fun installAppearanceScreenRows(chooser: String) {
         "|" + resolveRememberContract().consume)
 }
 
+private data class DividerCalls(val fillWidth: String, val height: String, val background: String, val spacer: String)
+
+/** Resolves the four Compose calls of a thin divider by what they do, not by R8's names. */
+private fun resolveDividerCalls(): DividerCalls {
+    val modifier = "Landroidx/compose/ui/Modifier;"
+    val composer = "Landroidx/compose/runtime/Composer;"
+    val fills = mutableListOf<com.android.tools.smali.dexlib2.iface.Method>()
+    val heights = mutableListOf<String>()
+    val backgrounds = mutableListOf<String>()
+    val spacers = mutableListOf<String>()
+    classDefForEach { classDef ->
+        if (!classDef.type.startsWith("Landroidx/compose/foundation/")) return@classDefForEach
+        classDef.methods.forEach { method ->
+            val code = method.implementation?.instructions ?: return@forEach
+            if (!AccessFlags.STATIC.isSet(method.accessFlags)) return@forEach
+            val types = method.parameterTypes.map(CharSequence::toString)
+            if (types == listOf("J", modifier) && method.returnType == modifier &&
+                classDef.type.count { it == '/' } == 3
+            ) backgrounds += method.toString()
+            if (types == listOf(modifier, composer, "I") && method.returnType == "V") spacers += method.toString()
+            if (types == listOf(modifier, "F") && method.returnType == modifier) {
+                // Compose keeps the enum constant name, and SizeElement's default mask tells the axis.
+                if (code.any { it.getReference<FieldReference>()?.name == "Horizontal" }) fills += method
+                if (code.any { it.getReference<MethodReference>()?.let { ref ->
+                        ref.name == "<init>" && ref.parameterTypes.joinToString("") == "FFFFIZ"
+                    } == true } &&
+                    code.filterIsInstance<NarrowLiteralInstruction>().map { it.narrowLiteral } == listOf(1, 5, 0, 0)
+                ) heights += method.toString()
+            }
+        }
+    }
+    val fill = requireExactlyOne("Compose fill width fraction", fills)
+    val fillWidth = requireExactlyOne("Compose fillMaxWidth",
+        mutableClassDefBy(fill.definingClass).methods.filter { method ->
+            method.parameterTypes.map(CharSequence::toString) == listOf(modifier) && method.returnType == modifier &&
+                method.implementation?.instructions?.any {
+                    it.getReference<MethodReference>()?.toString() == fill.toString()
+                } == true
+        }).toString()
+    return DividerCalls(fillWidth, requireExactlyOne("Compose height", heights),
+        requireExactlyOne("Compose background colour", backgrounds),
+        requireExactlyOne("Compose spacer", spacers))
+}
+
 private fun installNativeDarkModeRows(chooser: String) {
     val host = "Lcom/x/android/theme/impl/ui/a;"
-    val mode = "Lcom/x/android/theme/api/d;"
+    val mode = nativeScheduleSetter().parameterTypes.single().toString()
     val composer = "Landroidx/compose/runtime/Composer;"
     val function0 = "Lkotlin/jvm/functions/Function0;"
     val function1 = "Lkotlin/jvm/functions/Function1;"
-    val row = "Lcom/x/ui/common/ports/preference/a;->k(Ljava/lang/String;Landroidx/compose/ui/Modifier;Ljava/lang/String;Landroidx/compose/runtime/internal/g;ZZ$function0${composer}II)V"
+    val modifier = "Landroidx/compose/ui/Modifier;"
     val native = requireExactlyOne("X native Dark mode picker", mutableClassDefBy(host).methods.filter {
-        it.name == "e" && it.returnType == "V" && it.parameterTypes.map(CharSequence::toString) ==
-            listOf(mode, function1, "Landroidx/compose/ui/Modifier;", composer, "I")
+        it.returnType == "V" && it.parameterTypes.map(CharSequence::toString) ==
+            listOf(mode, function1, modifier, composer, "I") && AccessFlags.STATIC.isSet(it.accessFlags)
     })
+    // The helper is built for a plain method: parameters in the last five registers, no handlers.
+    if (native.implementation!!.tryBlocks.isNotEmpty()) throw PatchException("Dark mode picker gained exception handlers")
     bindNativeDarkScheduleFlow(host, chooser, composer)
     val body = native.instructions
+    // X renames these libraries in every build, so take each name from the picker's own calls.
+    fun stockCall(label: String, shape: (List<String>) -> Boolean) = requireExactlyOne(label,
+        body.mapNotNull { it.getReference<MethodReference>() }.filter { reference ->
+            reference.returnType == "V" && shape(reference.parameterTypes.map(CharSequence::toString))
+        }.distinctBy(MethodReference::toString))
+    val rowReference = stockCall("Dark mode stock row") {
+        it.size == 10 && it[0] == "Ljava/lang/String;" && it[1] == modifier && it[2] == "Ljava/lang/String;" &&
+            it[3].startsWith("Landroidx/compose/runtime/internal/") && it[4] == "Z" && it[5] == "Z" && it[6] == function0 && it[7] == composer && it[8] == "I" && it[9] == "I"
+    }
+    val row = rowReference.toString()
+    val composable = rowReference.parameterTypes[3].toString()
+    // Only the four drawing calls are replaced: the heading and the three schedule rows. Everything
+    // else in the method stays, so nothing depends on how this build laid out its registers.
     val calls = body.indices.filter { i -> body[i].getReference<MethodReference>()?.toString() == row }
-    val stockOptions = listOf(2131963723 to "OFF", 2131963867 to "ON", 2131966506 to "AUTO")
-    if (calls.size != 3 || native.implementation?.registerCount != 23) {
-        throw PatchException("Dark mode stock row count or register frame changed")
-    }
-    val stringReader = "Lcom/x/android/firebase/r;->P(${composer}I)Ljava/lang/String;"
-    // Verify the native Compose string read, and its v3 result which becomes the row label.
-    fun stockStringReadAt(index: Int, id: Int): Boolean {
-        val load = body.getOrNull(index) as? NarrowLiteralInstruction ?: return false
-        val read = body.getOrNull(index + 1) as? FiveRegisterInstruction ?: return false
-        val result = body.getOrNull(index + 2) as? OneRegisterInstruction ?: return false
-        return load.opcode == Opcode.CONST && load.narrowLiteral == id &&
-            (load as? OneRegisterInstruction)?.registerA == 3 &&
-            read.opcode == Opcode.INVOKE_STATIC && read.registerCount == 2 &&
-            read.registerC == 10 && read.registerD == 3 &&
-            read.getReference<MethodReference>()?.toString() == stringReader &&
-            result.opcode == Opcode.MOVE_RESULT_OBJECT && result.registerA == 3
-    }
-    val stockLabelLoads = calls.mapIndexed { option, call ->
-        val ins = body[call] as? Instruction3rc
-        val previous = (calls.getOrNull(option - 1) ?: 0) + 1
-        val (text, field) = stockOptions[option]
-        val load = requireExactlyOne("Dark mode stock $field label read", (previous until call).filter { index ->
-            stockStringReadAt(index, text) &&
-                body.getOrNull(index + 3)?.let { instruction ->
-                    instruction.opcode == Opcode.SGET_OBJECT &&
-                        instruction.getReference<FieldReference>()?.toString() == "$mode->$field:$mode"
-                } == true
-        })
-        if (ins?.opcode != Opcode.INVOKE_STATIC_RANGE || ins.startRegister != 3 || ins.registerCount != 10 ||
-            !(load..load + 2).all(native::hasOnlyFallThroughInto)
-        ) throw PatchException("Dark mode stock row $field drifted")
-        load
-    }
-    val next = calls.last() + 1
-    val stockHeader = "Lcom/x/ui/common/ports/preference/a;->e(Ljava/lang/String;Landroidx/compose/ui/Modifier;Landroidx/compose/ui/Modifier;Landroidx/compose/ui/text/b1;${composer}I)V"
-    val header = requireExactlyOne("Stock Dark mode section heading", (0 until calls.first()).filter { i ->
+    val stockHeader = stockCall("Stock Dark mode heading call") {
+        it.size == 6 && it[0] == "Ljava/lang/String;" && it[1] == modifier && it[2] == modifier &&
+            it[3].startsWith("Landroidx/compose/ui/text/") && it[4] == composer && it[5] == "I"
+    }.toString()
+    val header = requireExactlyOne("Stock Dark mode section heading", body.indices.filter { i ->
         body[i].getReference<MethodReference>()?.toString() == stockHeader
     })
-    val nativeHeader = body[header] as? Instruction3rc
-    if (nativeHeader?.startRegister != 3 || nativeHeader.registerCount != 6 ||
-        body.getOrNull(next)?.getReference<MethodReference>()?.toString() != "Landroidx/compose/runtime/r0;->u(Z)V" ||
-        body.drop(1).any { 18 in it.registersUsed ||
-            (it.opcode.setsWideRegister() && it.destinationRegisterOrNull() == 17) } ||
-        !provesDarkModeRowScratchRegistersDead(native, next)
-    ) throw PatchException("Stock Dark mode group boundary or section heading changed")
-
-    // The eight stock caption arguments end at its private call site. Remove this call group
-    // rather than passing an empty string, which would keep the caption's layout space.
-    val captionStart = header - 8
-    val captionSetup = listOf(
-        Opcode.CONST_4 to setOf(6), Opcode.CONST_4 to setOf(8),
-        Opcode.CONST_4 to setOf(4), Opcode.CONST_4 to setOf(5),
-        Opcode.MOVE_OBJECT to setOf(7, 10),
-    )
-    if (captionStart < 0 || !stockStringReadAt(captionStart, 2131953190) ||
-        body.subList(captionStart + 3, header).map { it.opcode to it.registersUsed.toSet() } != captionSetup ||
-        !(captionStart..stockLabelLoads[0]).all(native::hasOnlyFallThroughInto) ||
-        header + 1 != stockLabelLoads[0]
-    ) throw PatchException("Stock Dark mode caption call changed")
-
-    // The native mode and callback remain the only schedule input and writer. Replace the three
-    // presentation rows, not the sheet, its Compose group, or its live observer.
-    if (body.subList(captionStart, next).filterIsInstance<OffsetInstruction>().size == 0 ||
-        !nativePickerRegionHasOnlyLocalEdges(native, captionStart, next) ||
-        body.getOrNull(stockLabelLoads[0] - 1)?.getReference<MethodReference>()?.toString() != stockHeader ||
-        !nativePickerSourceMove(body.getOrNull(0), 1, 18) ||
-        !nativePickerSourceMove(body.getOrNull(1), 2, 19) ||
-        body.subList(2, captionStart).any { instruction ->
-            val destination = instruction.destinationRegisterOrNull()
-            destination in setOf(1, 2, 18, 19) ||
-                (instruction.opcode.setsWideRegister() && destination in setOf(0, 17))
+    val fields = body.mapNotNull { it.getReference<FieldReference>() }
+        .filter { it.definingClass == mode && it.type == mode }.map { it.name }.toSet()
+    if (calls.size != 3 || header > calls.first() || !fields.containsAll(listOf("OFF", "ON", "AUTO"))) {
+        throw PatchException("Dark mode stock rows changed")
+    }
+    // The helper receives the method's own four parameters, so they must still be untouched.
+    val parameters = native.implementation!!.registerCount - 5
+    // Follow real control flow: a write laid out later can still run before the first row.
+    val successors = native.controlFlowSuccessors()
+        ?: throw PatchException("Dark mode picker control flow cannot be decoded")
+    fun reaches(from: Int, to: Int, without: Int = -1): Boolean {
+        val seen = mutableSetOf<Int>()
+        val queue = ArrayDeque(listOf(from))
+        while (queue.isNotEmpty()) {
+            val index = queue.removeFirst()
+            if (index == without || !seen.add(index)) continue
+            if (index == to) return true
+            queue.addAll(successors[index])
         }
-    ) throw PatchException("Stock Dark mode replacement region changed")
+        return false
+    }
+    val overwritten = body.indices.any { index ->
+        val instruction = body[index]
+        val destination = instruction.destinationRegisterOrNull() ?: return@any false
+        (destination in parameters until parameters + 4 ||
+            (instruction.opcode.setsWideRegister() && destination == parameters - 1)) &&
+            successors[index].any { reaches(it, calls.first()) }
+    }
+    if (overwritten) throw PatchException("Dark mode picker parameters are reused before its rows")
+    // The helper replaces the heading and all three rows, so they must run as one group:
+    // the heading always before the first row, and no later row without the first one.
+    if (reaches(0, calls.first(), without = header) || calls.drop(1).any { reaches(0, it, without = calls.first()) }) {
+        throw PatchException("Dark mode stock rows are no longer drawn together")
+    }
 
-    val switchOwner = "Lcom/x/ui/common/ports/preference/a;"
-    val modifier = "Landroidx/compose/ui/Modifier;"
-    val style = "Landroidx/compose/ui/text/b1;"
-    val composable = "Landroidx/compose/runtime/internal/g;"
-    val switchRow = "${switchOwner}->m(Ljava/lang/String;${modifier}FLandroidx/compose/foundation/layout/h3;" +
-        "${style}Landroidx/compose/ui/text/font/u;Ljava/lang/String;${style}${composable}ZZ" +
-        "Landroidx/compose/material3/bc;${function0}${function1}${composer}III)V"
+    val switchOwner = rowReference.definingClass
     val stockSwitch = requireExactlyOne("Native X preference switch row", mutableClassDefBy(switchOwner).methods.filter {
-        it.toString() == switchRow && AccessFlags.PUBLIC.isSet(it.accessFlags) && AccessFlags.STATIC.isSet(it.accessFlags)
+        val types = it.parameterTypes.map(CharSequence::toString)
+        AccessFlags.PUBLIC.isSet(it.accessFlags) && AccessFlags.STATIC.isSet(it.accessFlags) &&
+            it.returnType == "V" && types.size == 18 && types[0] == "Ljava/lang/String;" && types[1] == modifier &&
+            types[2] == "F" && types[3].startsWith("Landroidx/compose/foundation/layout/") &&
+            types[4].startsWith("Landroidx/compose/ui/text/") && types[5].startsWith("Landroidx/compose/ui/text/font/") &&
+            types[6] == "Ljava/lang/String;" && types[7].startsWith("Landroidx/compose/ui/text/") &&
+            types[11].startsWith("Landroidx/compose/material3/") && types[8] == composable &&
+            types.subList(9, 11) == listOf("Z", "Z") && types.subList(12, 15) == listOf(function0, function1, composer) &&
+            types.subList(15, 18) == listOf("I", "I", "I") && types.none { type -> type == "J" || type == "D" }
     })
+    val switchRow = stockSwitch.toString()
     val switchBody = stockSwitch.instructions
     if (switchBody.count { it.opcode == Opcode.INVOKE_STATIC_RANGE &&
-        it.getReference<MethodReference>()?.let { ref -> ref.definingClass == switchOwner && ref.name == "l" } == true } != 1
+        it.getReference<MethodReference>()?.definingClass == switchOwner } != 1
     ) throw PatchException("Native X preference switch wrapper changed")
+
+    // Stock picker calls: static, with the default masks the helper's arguments are built around.
+    // 46 is the helper's 14 plus the enabled slot, which the helper fills itself; the heading passes 0.
+    fun argumentLiteral(code: List<Instruction>, call: Int, offset: Int): Int? {
+        val range = code[call] as? RegisterRangeInstruction ?: return null
+        val register = range.startRegister + offset
+        val write = (0 until call).lastOrNull { code[it].destinationRegisterOrNull() == register } ?: return null
+        return (code[write] as? NarrowLiteralInstruction)?.narrowLiteral
+    }
+    val frozenBody = body.toList()
+    if ((calls + header).any { body[it].opcode != Opcode.INVOKE_STATIC_RANGE } ||
+        calls.any { argumentLiteral(frozenBody, it, 9) != 46 } || argumentLiteral(frozenBody, header, 5) != 0
+    ) throw PatchException("Dark mode stock row or heading arguments changed")
+    // A stock screen must call this switch row with the same default mask the helper passes.
+    var stockSwitchMask = false
+    classDefForEach { classDef ->
+        classDef.methods.forEach { method ->
+            val code = method.implementation?.instructions?.toList() ?: return@forEach
+            code.indices.forEach { index ->
+                if (code[index].getReference<MethodReference>()?.toString() == switchRow &&
+                    argumentLiteral(code, index, 17) == 0x19be
+                ) stockSwitchMask = true
+            }
+        }
+    }
+    if (!stockSwitchMask) throw PatchException("No stock screen uses the switch row's expected defaults")
+    // Heading through last row is one closed region: entered only at the heading, left only past the
+    // last row. The helper therefore runs on exactly the paths, and in the group, the stock rows did.
+    val region = header..calls.last()
+    val escapes = region.any { index -> successors[index].any { it !in region && it != calls.last() + 1 } }
+    val entries = body.indices.any { index ->
+        index !in region && successors[index].any { it in header + 1..calls.last() }
+    }
+    val skips = body.indices.any {
+        body[it].opcode == Opcode.RETURN_VOID && reaches(header, it, without = calls.last())
+    }
+    val loops = successors[calls.first()].any { reaches(it, calls.first()) }
+    if (escapes || entries || skips || loops) throw PatchException("Dark mode stock rows no longer form one closed region")
+
+    val companion = requireExactlyOne("Compose Modifier companion", body.mapNotNull {
+        it.getReference<FieldReference>()?.takeIf { field ->
+            field.definingClass == field.type && field.definingClass.startsWith("Landroidx/compose/ui/") &&
+                field.definingClass.count { c -> c == '/' } == 3
+        }?.toString()
+    }.distinct())
+    val line = resolveDividerCalls()
 
     fun paletteRow(index: Int) = """
         const/4 v11, $index
@@ -722,32 +806,32 @@ private fun installNativeDarkModeRows(chooser: String) {
         move-result v7
         invoke-static {v11}, $chooser->enabled(I)Z
         move-result v8
-        move-object/from16 v4, p2
+        move-object/from16 v4, p3
         move-object/from16 v5, p1
         invoke-static {v4, v5, v11}, $chooser->paletteClick(Ljava/lang/Object;${function1}I)$function0
         move-result-object v9
         const/4 v4, 0x0
         const/4 v5, 0x0
         const/4 v6, 0x0
-        move-object/from16 v10, p2
+        move-object/from16 v10, p3
         const/4 v11, 0x0
         const/16 v12, 14
         invoke-static/range {v3 .. v12}, $row
     """.trimIndent()
     val divider = """
-        sget-object v3, Landroidx/compose/ui/q;->a:Landroidx/compose/ui/q;
-        invoke-static {v3}, Landroidx/compose/foundation/layout/v3;->h(Landroidx/compose/ui/Modifier;)Landroidx/compose/ui/Modifier;
+        sget-object v3, $companion
+        invoke-static {v3}, ${line.fillWidth}
         move-result-object v3
         const/high16 v4, 0x3f000000
-        invoke-static {v3, v4}, Landroidx/compose/foundation/layout/v3;->i(Landroidx/compose/ui/Modifier;F)Landroidx/compose/ui/Modifier;
+        invoke-static {v3, v4}, ${line.height}
         move-result-object v3
         invoke-static {}, $chooser->dividerColor()J
         move-result-wide v4
-        invoke-static {v4, v5, v3}, Landroidx/compose/foundation/p;->k(JLandroidx/compose/ui/Modifier;)Landroidx/compose/ui/Modifier;
+        invoke-static {v4, v5, v3}, ${line.background}
         move-result-object v3
         const/4 v4, 0x0
-        move-object/from16 v10, p2
-        invoke-static {v3, v10, v4}, Landroidx/compose/foundation/layout/u;->a(Landroidx/compose/ui/Modifier;${composer}I)V
+        move-object/from16 v10, p3
+        invoke-static {v3, v10, v4}, ${line.spacer}
     """.trimIndent()
     val section = """
         invoke-static {}, $chooser->sectionTitle()Ljava/lang/String;
@@ -755,7 +839,7 @@ private fun installNativeDarkModeRows(chooser: String) {
         const/4 v4, 0x0
         const/4 v5, 0x0
         const/4 v6, 0x0
-        move-object/from16 v7, p2
+        move-object/from16 v7, p3
         const/4 v8, 0x0
         invoke-static/range {v3 .. v8}, $stockHeader
     """.trimIndent()
@@ -768,7 +852,7 @@ private fun installNativeDarkModeRows(chooser: String) {
             invoke-static {v9}, $chooser->autoSelected(Ljava/lang/Object;)Z
             move-result v9
             const/4 v10, 0x1
-            move-object/from16 v13, p2
+            move-object/from16 v13, p3
             move-object/from16 v14, p1
             invoke-static {v13, v14}, $chooser->deviceClick(Ljava/lang/Object;$function1)$function1
             move-result-object v13
@@ -777,12 +861,12 @@ private fun installNativeDarkModeRows(chooser: String) {
             move-result-object v0
             invoke-static {}, $chooser->accentsSummary()Ljava/lang/String;
             move-result-object v6
-            move-object/from16 v9, p2
+            move-object/from16 v9, p3
             invoke-static {v9}, $chooser->accentsSelected(Ljava/lang/Object;)Z
             move-result v9
             invoke-static {}, $DYNAMIC_COLOR_PALETTE_DESCRIPTOR->isSupported()Z
             move-result v10
-            move-object/from16 v13, p2
+            move-object/from16 v13, p3
             invoke-static {v13}, $chooser->accentsClick(Ljava/lang/Object;)$function1
             move-result-object v13
         """.trimIndent()
@@ -797,7 +881,7 @@ private fun installNativeDarkModeRows(chooser: String) {
             const/4 v8, 0x0
             const/4 v11, 0x0
             const/4 v12, 0x0
-            move-object/from16 v14, p2
+            move-object/from16 v14, p3
             const/4 v15, 0x0
             const/16 v16, 0x0
             const/16 v17, 0x19be
@@ -805,13 +889,13 @@ private fun installNativeDarkModeRows(chooser: String) {
         """.trimIndent()
     }
     val name = "pikoThemePickerRows"
-    val parameterTypes = listOf(mode, function1, composer)
+    val parameterTypes = listOf(mode, function1, modifier, composer)
     val owner = mutableClassDefBy(host)
     if (owner.methods.any { it.name == name }) throw PatchException("Duplicate X theme rows helper")
     val helper = MutableMethod(ImmutableMethod(host, name,
         parameterTypes.map { ImmutableMethodParameter(it, emptySet(), null) }, "V",
         AccessFlags.PRIVATE.value or AccessFlags.STATIC.value or AccessFlags.SYNTHETIC.value,
-        emptySet(), emptySet(), MutableMethodImplementation(21)))
+        emptySet(), emptySet(), MutableMethodImplementation(22)))
     // High parameter registers must be copied into 4-bit operands before invoke-static (35c).
     helper.addInstructions(0, """
         ${toggleRow(true)}
@@ -828,83 +912,46 @@ private fun installNativeDarkModeRows(chooser: String) {
         return-void
     """.trimIndent())
     owner.methods.add(helper)
-    for (index in captionStart until next) native.replaceInstruction(index, "nop")
-    native.addInstructions(next, """
-        sget-object v17, Landroidx/compose/ui/q;->a:Landroidx/compose/ui/q;
-        invoke-static {v1, v2, v10}, $host->$name($mode${function1}$composer)V
-    """.trimIndent())
-}
-
-private fun nativePickerSourceMove(ins: Instruction?, target: Int, source: Int): Boolean =
-    ins?.opcode == Opcode.MOVE_OBJECT_FROM16 && ins is TwoRegisterInstruction &&
-        ins.registerA == target && ins.registerB == source
-
-private fun nativePickerRegionHasOnlyLocalEdges(method: MutableMethod, start: Int, end: Int): Boolean {
-    val edges = method.controlFlowSuccessors() ?: return false
-    return edges.withIndex().all { (index, targets) ->
-        if (index in start until end) targets.all { it > index && it <= end }
-        else targets.none { it > start && it < end }
-    }
+    // Highest index first, so the earlier indexes stay valid.
+    native.replaceInstruction(calls[2], "nop")
+    native.replaceInstruction(calls[1], "nop")
+    native.replaceInstruction(calls[0],
+        "invoke-static/range {p0 .. p3}, $host->$name($mode$function1$modifier$composer)V")
+    native.replaceInstruction(header, "nop")
 }
 
 /** Bind the same live StateFlow the native sheet observes, before its Compose adapter. */
 private fun bindNativeDarkScheduleFlow(host: String, chooser: String, composer: String) {
     val manager = "Lcom/x/android/theme/impl/a;"
     val sheet = requireExactlyOne("X Dark mode sheet source", mutableClassDefBy(host).methods.filter {
-        it.name == "g" && it.returnType == "V" && it.parameterTypes.map(CharSequence::toString) ==
+        it.returnType == "V" && it.parameterTypes.map(CharSequence::toString) ==
             listOf(manager, "Landroidx/compose/ui/Modifier;", composer, "I")
     })
+    // The schedule flow is the manager field the native setter updates. X renames the field and
+    // the flow types between builds.
+    val setter = nativeScheduleSetter().instructions
+    val scheduleField = requireExactlyOne("X native schedule flow field", setter.mapNotNull {
+        it.getReference<FieldReference>()?.takeIf { field ->
+            field.definingClass == manager && field.type.startsWith("Lkotlinx/coroutines/flow/")
+        }?.toString()
+    }.distinct())
     val code = sheet.instructions
     val read = requireExactlyOne("X Dark mode sheet schedule field", code.indices.filter { i ->
-        code[i].opcode == Opcode.IGET_OBJECT && code[i].getReference<FieldReference>()?.toString() ==
-            "$manager->c:Lkotlinx/coroutines/flow/g3;"
+        code[i].opcode == Opcode.IGET_OBJECT &&
+            code[i].getReference<FieldReference>()?.toString() == scheduleField
     })
-    val load = code[read] as TwoRegisterInstruction
-    if (load.registerA != 0 || load.registerB != 9 ||
-        code.getOrNull(read + 1)?.getReference<MethodReference>()?.toString() !=
-        "Lkotlinx/coroutines/flow/z1;->b(Lkotlinx/coroutines/flow/l2;)Lkotlinx/coroutines/flow/n2;" ||
+    val flow = (code[read] as TwoRegisterInstruction).registerA
+    val adapter = code.getOrNull(read + 1)
+    if (adapter?.opcode != Opcode.INVOKE_STATIC ||
+        (adapter as? FiveRegisterInstruction)?.registerC != flow ||
+        adapter.getReference<MethodReference>()?.let {
+            it.definingClass.startsWith("Lkotlinx/coroutines/flow/") && it.parameterTypes.size == 1 &&
+                it.returnType.startsWith("Lkotlinx/coroutines/flow/")
+        } != true ||
         sheet.implementation?.tryBlocks?.isEmpty() != true || !sheet.hasOnlyFallThroughInto(read + 1)
     ) throw PatchException("Stock Dark mode schedule flow changed")
-    sheet.addInstructions(read + 1, "invoke-static {v0}, $chooser->bindScheduleFlow(Ljava/lang/Object;)V")
-}
-
-/** Validate the exact stock tail, including alternate edges. No wide registers or handlers here. */
-private fun provesDarkModeRowScratchRegistersDead(method: MutableMethod, start: Int): Boolean {
-    if (method.implementation?.tryBlocks?.isEmpty() != true || !method.hasOnlyFallThroughInto(start)) return false
-    val tail = method.instructions.drop(start)
-    val expected = listOf(
-        Opcode.INVOKE_VIRTUAL to setOf(10, 14),
-        Opcode.MOVE_OBJECT_FROM16 to setOf(3, 17),
-        Opcode.GOTO to emptySet(),
-        Opcode.INVOKE_STATIC to emptySet(),
-        Opcode.CONST_4 to setOf(0),
-        Opcode.THROW to setOf(0),
-        Opcode.INVOKE_VIRTUAL to setOf(10),
-        Opcode.MOVE_OBJECT_FROM16 to setOf(3, 20),
-        Opcode.INVOKE_VIRTUAL to setOf(10),
-        Opcode.MOVE_RESULT_OBJECT to setOf(6),
-        Opcode.IF_EQZ to setOf(6),
-        Opcode.NEW_INSTANCE to setOf(0),
-        Opcode.CONST_16 to setOf(5),
-        Opcode.MOVE_FROM16 to setOf(4, 22),
-        Opcode.INVOKE_DIRECT_RANGE to (0..5).toSet(),
-        Opcode.IPUT_OBJECT to setOf(0, 6),
-        Opcode.RETURN_VOID to emptySet(),
-    )
-    if (tail.map { it.opcode to it.registersUsed.toSet() } != expected) return false
-    // These are the only tail writes involved in killing the injected low-register values.
-    if ((tail[1] as TwoRegisterInstruction).registerA != 3 ||
-        (tail[7] as TwoRegisterInstruction).registerA != 3 ||
-        (tail[13] as TwoRegisterInstruction).registerA != 4 ||
-        (tail[15] as TwoRegisterInstruction).let { it.registerA != 0 || it.registerB != 6 }
-    ) return false
-    val expectedEdges = listOf(
-        listOf(1), listOf(2), listOf(8), listOf(4), listOf(5), emptyList(),
-        listOf(7), listOf(8), listOf(9), listOf(10), listOf(11, 16),
-        listOf(12), listOf(13), listOf(14), listOf(15), listOf(16), emptyList(),
-    )
-    val edges = method.controlFlowSuccessors() ?: return false
-    return edges.drop(start).map { successors -> successors.map { it - start }.sorted() } == expectedEdges
+    sheet.addInstructions(read + 1,
+        "invoke-static/range {v$flow .. v$flow}, $chooser->bindScheduleFlow(Ljava/lang/Object;)V")
 }
 
 private fun resolvePaletteConstructorReference(paletteDescriptor: String): PaletteConstructorContract {
@@ -2389,47 +2436,149 @@ private fun patchTabTints(horizon: String) {
 }
 
 /**
- * The stock composables the scheduled themes retint, found by the Compose source keys and dp/color
- * constants compiled into them. R8 renames these methods and moves them between unrelated classes on
- * every build; the keys travel with the code.
+ * The stock composables the scheduled themes retint, each found by one thing that travels with its
+ * code on every supported build: a Compose source key or test tag, or, inside a package R8 keeps,
+ * what the composable draws. R8 renames these methods and moves them between unrelated classes, and
+ * older builds inline some of them into their callers.
  */
-private val SCHEDULED_SITE_KEYS = mapOf(
-    "nav unread dot" to longArrayOf(-0x55f73a3eL),
-    "nav badge pill" to longArrayOf(0x1cefd14fL, 0x193e8L),
-    "blue toolbar icon" to longArrayOf(-0x6803c2f8L, 0x45d739cfL),
-    "blue feedback row" to longArrayOf(-0x6848d951L, 0x50c4b336L),
-    "boosted post label" to longArrayOf(-0x508958e4L, -0x28119bfL),
-    "tooltip" to longArrayOf(0x6a02eea9L, 0xaca1e25L),
-    "bookmark folder" to longArrayOf(-0x45795d7fL, -0x457cbd04L),
-    "live chat send" to longArrayOf(-0x142220e0L, -0x208c5049L),
-    "composer progress" to longArrayOf(-0x37a54081L),
-    "live chat reaction" to longArrayOf(0x1d4e01abL),
-    "unread notifications" to longArrayOf(-0x19529c5aL, 0x35ef94daL),
-    "offline progress" to longArrayOf(0x3ebb728eL),
-    "live chat upsell" to longArrayOf(0x550a4c13L),
-    "XDS button" to longArrayOf(-0x79031557L, -0x79031dfbL),
-)
-
-private fun locateScheduledSites(): Map<String, MutableMethod> {
-    val wanted = SCHEDULED_SITE_KEYS.values.flatMap { it.asIterable() }.toSet()
-    val found = SCHEDULED_SITE_KEYS.keys.associateWith { mutableListOf<Pair<ClassDef, Method>>() }
+private fun locateScheduledSites(scheme: Map<String, FieldReference>): Map<String, MutableMethod> {
+    fun literal(key: Long): (ClassDef, Method) -> Boolean = { _, method ->
+        method.implementation?.instructions?.any { (it as? WideLiteralInstruction)?.wideLiteral == key } == true
+    }
+    fun within(packagePrefix: String, draws: (Method) -> Boolean): (ClassDef, Method) -> Boolean = { owner, method ->
+        owner.type.startsWith(packagePrefix) && method.implementation != null && draws(method)
+    }
+    val white = composeWhiteFields()
+    val brandFill = scheme.getValue("buttonBrand").toString()
+    val onColor = scheme.getValue("foregroundOnColor").toString()
+    val matchers = mapOf<String, (ClassDef, Method) -> Boolean>(
+        "nav unread dot" to literal(-0x55f73a3eL),
+        "nav badge pill" to literal(0x1cefd14fL),
+        // 12.48 draws the pill inside the tab item, with no key of its own.
+        "inline nav badge pill" to within("Lcom/x/main/") {
+            !it.definingClass.startsWith("Lcom/x/main/drawer/") && it.navBadgeBackgrounds().isNotEmpty() && it.navBadgeWhiteTexts(white).isNotEmpty()
+        },
+        "blue toolbar icon" to literal(-0x6803c2f8L),
+        "blue feedback row" to literal(0x50c4b336L),
+        "boosted post label" to literal(-0x28119bfL),
+        "tooltip" to literal(0x6a02eea9L),
+        "bookmark folder" to literal(-0x45795d7fL),
+        "live chat send" to { _, method ->
+            method.implementation?.instructions?.any {
+                it.getReference<StringReference>()?.string == "live_chat_send_button"
+            } == true
+        },
+        "composer progress" to literal(-0x37a54081L),
+        "live chat reaction" to literal(0x1d4e01abL),
+        "unread notifications" to literal(-0x19529c5aL),
+        // 12.50 draws the list under another source key, inside the package R8 keeps.
+        "older unread notifications" to within("Lcom/x/notifications/tab/unread/") { method ->
+            method.implementation!!.instructions.any { (it as? WideLiteralInstruction)?.wideLiteral == 0x35ef94daL }
+        },
+        "offline progress" to literal(0x3ebb728eL),
+        "live chat upsell" to literal(0x550a4c13L),
+        "XDS button" to within("Lcom/x/xds/components/") { method ->
+            val body = method.implementation!!.instructions.toList()
+            val fill = body.indexOfFirst { it.getReference<FieldReference>()?.toString() == brandFill }
+            fill >= 0 && body.any { it.getReference<FieldReference>()?.toString() == onColor } &&
+                body.any { it.isBackgroundCall() }
+        },
+    )
+    val found = matchers.keys.associateWith { mutableListOf<Pair<ClassDef, Method>>() }
     classDefForEach { classDef ->
-        classDef.methods.forEach methods@{ method ->
-            val instructions = method.implementation?.instructions ?: return@methods
-            val literals = mutableSetOf<Long>()
-            instructions.forEach {
-                val value = (it as? WideLiteralInstruction)?.wideLiteral
-                if (value != null && value in wanted) literals += value
-            }
-            if (literals.isEmpty()) return@methods
-            SCHEDULED_SITE_KEYS.forEach { (label, keys) ->
-                if (keys.all { it in literals }) found.getValue(label) += classDef to method
+        classDef.methods.forEach { method ->
+            matchers.forEach { (label, matches) ->
+                if (matches(classDef, method)) found.getValue(label) += classDef to method
             }
         }
     }
-    return found.mapValues { (label, matches) ->
+    val resolved = found.toMutableMap()
+    listOf("nav badge pill" to "inline nav badge pill", "unread notifications" to "older unread notifications")
+        .forEach { (label, older) ->
+            val fallback = resolved.remove(older)!!
+            if (resolved.getValue(label).isEmpty()) resolved[label] = fallback
+        }
+    // The XDS button may be absent only where no XDS component reads the brand fill at all (12.48).
+    var brandFillRead = false
+    classDefForEach { classDef ->
+        if (classDef.type.startsWith("Lcom/x/xds/components/")) {
+            brandFillRead = brandFillRead || classDef.methods.any { method ->
+                method.implementation?.instructions?.any {
+                    it.getReference<FieldReference>()?.toString() == brandFill
+                } == true
+            }
+        }
+    }
+    val present = resolved.filter { (label, matches) -> label != "XDS button" || matches.isNotEmpty() || brandFillRead }
+    return present.mapValues { (label, matches) ->
         val (owner, method) = requireExactlyOne("NewX stock $label", matches)
         mutableClassDefBy(owner).methods.single { it.isSameMethodAs(method) }
+    }
+}
+
+/**
+ * Static color constants holding [argb], recognized by the value their initializer stores. Older
+ * builds load these where newer ones inline the color.
+ */
+private fun colorConstantFields(packagePrefix: String, argb: Long): Set<String> {
+    val fields = mutableSetOf<String>()
+    classDefForEach { classDef ->
+        if (!classDef.type.startsWith(packagePrefix)) return@classDefForEach
+        classDef.methods.filter { it.name == "<clinit>" }.forEach { method ->
+            var matched = false
+            method.implementation?.instructions?.forEach { instruction ->
+                (instruction as? WideLiteralInstruction)?.let { matched = it.wideLiteral == argb }
+                if (matched && instruction.opcode == Opcode.SPUT_WIDE) {
+                    fields += instruction.getReference<FieldReference>().toString()
+                    matched = false
+                }
+            }
+        }
+    }
+    return fields
+}
+
+private fun composeWhiteFields() = colorConstantFields("Landroidx/compose/ui/graphics/", 0xFFFFFFFFL)
+
+/** Theme-colored pill backgrounds: the color load's index and its register pair. */
+private fun Method.navBadgeBackgrounds(): List<Pair<Int, Int>> {
+    val code = implementation?.instructions?.toList() ?: return emptyList()
+    return code.indices.mapNotNull { index ->
+        val load = code[index] as? TwoRegisterInstruction ?: return@mapNotNull null
+        if (code[index].opcode != Opcode.IGET_WIDE ||
+            code[index].getReference<FieldReference>()?.definingClass?.startsWith("Lcom/x/compose/theme/") != true
+        ) return@mapNotNull null
+        val shape = code.getOrNull(index + 1) as? OneRegisterInstruction ?: return@mapNotNull null
+        val call = code.getOrNull(index + 2) ?: return@mapNotNull null
+        if (shape.opcode != Opcode.SGET_OBJECT || !call.isBackgroundCall()) return@mapNotNull null
+        val registers = call.registersUsed
+        if (registers.size != 4 || registers[1] != load.registerA || registers[2] != load.registerA + 1 ||
+            registers[3] != shape.registerA || shape.registerA in load.registerA..load.registerA + 1) return@mapNotNull null
+        index to load.registerA
+    }
+}
+
+/** White loads that reach a string Text's color argument, inline or as `Color.White`. */
+private fun Method.navBadgeWhiteTexts(white: Set<String>): List<Pair<Int, Int>> {
+    val code = implementation?.instructions?.toList() ?: return emptyList()
+    val loads = code.indices.mapNotNull { index ->
+        val instruction = code[index]
+        val isWhite = instruction.opcode == Opcode.CONST_WIDE &&
+            (instruction as? WideLiteralInstruction)?.wideLiteral == 0xFFFFFFFF00000000UL.toLong() ||
+            instruction.opcode == Opcode.SGET_WIDE && instruction.getReference<FieldReference>().toString() in white
+        if (isWhite) index to (instruction as OneRegisterInstruction).registerA else null
+    }
+    if (loads.isEmpty()) return emptyList()
+    return code.indices.mapNotNull { callIndex ->
+        val target = code[callIndex].getReference<MethodReference>() ?: return@mapNotNull null
+        if (!target.definingClass.startsWith("Landroidx/compose/material3/") ||
+            target.parameterTypes.take(3).map(CharSequence::toString) !=
+            listOf("Ljava/lang/String;", MODIFIER_DESCRIPTOR, "J")
+        ) return@mapNotNull null
+        val color = code.invokeArgumentRegister(callIndex, target, 2) ?: return@mapNotNull null
+        loads.singleOrNull { (index, register) ->
+            index < callIndex && provesValueFromInstruction(index, register, callIndex, color)
+        }
     }
 }
 
@@ -2440,7 +2589,9 @@ private fun xdsSchemeProperties(): Map<String, FieldReference> {
         if (!classDef.type.startsWith("Lcom/x/xds/")) return@classDefForEach
         classDef.methods.filter { method ->
             method.name == "toString" && method.implementation?.instructions?.any {
-                it.getReference<StringReference>()?.string?.startsWith("XColors(isLight=") == true
+                it.getReference<StringReference>()?.string.orEmpty().let { text ->
+                    text.startsWith("XColors(isLight=") || text.startsWith("XColors(backgroundPrimary=")
+                }
             } == true
         }.forEach { schemes += it }
     }
@@ -2448,15 +2599,143 @@ private fun xdsSchemeProperties(): Map<String, FieldReference> {
     val owner = schemes.single().definingClass
     fun fields(opcode: Opcode) = body.filter { it.opcode == opcode }
         .mapNotNull { it.getReference<FieldReference>() }.filter { it.definingClass == owner }
-    val names = body.mapNotNull { instruction ->
-        instruction.getReference<StringReference>()?.string?.let { XDS_PROPERTY_NAME.find(it)?.groupValues?.get(1) }
-    }.filter { it != "isLight" }
+    // Older builds load some names early, so take them in the order the builder receives them,
+    // not the order their constants appear.
+    val held = mutableMapOf<Int, String>()
+    val appended = mutableListOf<String>()
+    body.forEach { instruction ->
+        val written = (instruction as? OneRegisterInstruction)?.registerA
+        when {
+            instruction.getReference<MethodReference>() != null -> instruction.registersUsed.forEach { register ->
+                held[register]?.let { text -> XDS_PROPERTY_NAME.find(text)?.let { appended += it.groupValues[1] } }
+            }
+            written == null || !instruction.opcode.setsRegister() -> Unit
+            instruction.getReference<StringReference>() != null ->
+                held[written] = instruction.getReference<StringReference>()!!.string
+            instruction.opcode.name.startsWith("move-object") -> {
+                val source = held[(instruction as TwoRegisterInstruction).registerB]
+                if (source == null) held.remove(written) else held[written] = source
+            }
+            else -> {
+                held.remove(written)
+                if (instruction.opcode.setsWideRegister()) held.remove(written + 1)
+            }
+        }
+    }
+    val names = appended.filter { it != "isLight" }
     val colors = fields(Opcode.IGET_WIDE)
     val light = requireExactlyOne("NewX XDS scheme isLight field", fields(Opcode.IGET_BOOLEAN))
     if (names.size != colors.size || names.distinct().size != names.size) {
         throw PatchException("NewX XDS scheme toString no longer pairs its property names with its fields")
     }
-    return names.zip(colors).toMap() + ("isLight" to light)
+    val positional = names.zip(colors).toMap()
+    if (tracedXdsPairs(body, owner) != positional) {
+        throw PatchException("NewX XDS scheme property roles cannot be confirmed from its toString")
+    }
+    return positional + ("isLight" to light)
+}
+
+/**
+ * The order a toString call writes its arguments into the builder. R8 outlines runs of appends
+ * into helpers that need not keep parameter order, so each helper's own body is read. Null when
+ * a helper does anything but append its parameters to one builder.
+ */
+private fun xdsAppendOrder(call: MethodReference): List<Int>? {
+    val parameters = call.parameterTypes.map(CharSequence::toString)
+    // A direct builder call: register 0 is the builder itself.
+    if (call.definingClass == "Ljava/lang/StringBuilder;") return (1..parameters.size).toList()
+    if (parameters.any { it == "J" || it == "D" }) return null
+    val helper = classDefByOrNull(call.definingClass)?.methods?.singleOrNull {
+        it.name == call.name && it.returnType == call.returnType &&
+            it.parameterTypes.map(CharSequence::toString) == parameters
+    } ?: return null
+    val implementation = helper.implementation ?: return null
+    if (!AccessFlags.STATIC.isSet(helper.accessFlags) || implementation.tryBlocks.isNotEmpty()) return null
+    val first = implementation.registerCount - parameters.size
+    var builder: Int? = parameters.indexOf("Ljava/lang/StringBuilder;").takeIf { it >= 0 }?.plus(first)
+    val order = mutableListOf<Int>()
+    implementation.instructions.forEach { instruction ->
+        val target = instruction.getReference<MethodReference>()
+        when (instruction.opcode) {
+            Opcode.NEW_INSTANCE -> {
+                if (builder != null) return null
+                builder = (instruction as OneRegisterInstruction).registerA
+            }
+            Opcode.INVOKE_DIRECT, Opcode.INVOKE_VIRTUAL -> {
+                val used = instruction.registersUsed
+                if (target?.definingClass != "Ljava/lang/StringBuilder;" || used.firstOrNull() != builder) return null
+                if (target.name == "toString") return@forEach
+                if (target.name != "append" && target.name != "<init>") return null
+                if (used.size > 1) {
+                    if (used[1] < first) return null
+                    order += used[1] - first
+                }
+            }
+            Opcode.MOVE_RESULT_OBJECT ->
+                // Only toString's result may land on a parameter, and only on the finished builder.
+                (instruction as OneRegisterInstruction).registerA.let {
+                    if (it >= first && it != builder) return null
+                }
+            Opcode.RETURN_VOID, Opcode.RETURN_OBJECT -> Unit
+            else -> return null
+        }
+    }
+    return order.takeIf { it.sorted() == parameters.indices.filter { i -> parameters[i] != "Ljava/lang/StringBuilder;" } }
+}
+
+/**
+ * Follows each color field through its string conversion into the builder calls, pairing it with
+ * the property name passed just before it. This is independent of the field load order.
+ */
+private fun tracedXdsPairs(body: List<Instruction>, owner: String): Map<String, FieldReference>? {
+    val held = mutableMapOf<Int, Any>()
+    var result: Any? = null
+    var name: String? = null
+    val pairs = linkedMapOf<String, FieldReference>()
+    body.forEach { instruction ->
+        val written = (instruction as? OneRegisterInstruction)?.registerA
+        val call = instruction.getReference<MethodReference>()
+        val field = instruction.getReference<FieldReference>()
+        when {
+            call != null -> {
+                // A converter takes one color and returns its text.
+                if (call.parameterTypes.map(CharSequence::toString) == listOf("J")) {
+                    result = instruction.registersUsed.firstNotNullOfOrNull { held[it] }
+                } else {
+                    result = null
+                    val registers = instruction.registersUsed
+                    val order = xdsAppendOrder(call) ?: return null
+                    order.map { registers[it] }.forEach { register ->
+                        when (val value = held[register]) {
+                            is String -> XDS_PROPERTY_NAME.find(value)?.let { name = it.groupValues[1] }
+                            is FieldReference -> {
+                                val property = name ?: return null
+                                if (pairs.put(property, value) != null) return null
+                                name = null
+                            }
+                        }
+                    }
+                }
+            }
+            written == null || !instruction.opcode.setsRegister() -> Unit
+            instruction.opcode == Opcode.MOVE_RESULT_OBJECT -> result?.let { held[written] = it } ?: held.remove(written)
+            instruction.getReference<StringReference>() != null ->
+                held[written] = instruction.getReference<StringReference>()!!.string
+            instruction.opcode == Opcode.IGET_WIDE && field?.definingClass == owner -> {
+                held[written] = field
+                held.remove(written + 1)
+            }
+            instruction.opcode.name.startsWith("move-object") -> {
+                val value = held[(instruction as TwoRegisterInstruction).registerB]
+                if (value == null) held.remove(written) else held[written] = value
+            }
+            else -> {
+                held.remove(written)
+                if (instruction.opcode.setsWideRegister()) held.remove(written + 1)
+            }
+        }
+    }
+    return pairs.filterKeys { it != "isLight" }
 }
 
 private fun MethodReference.isStaticShape(definingPrefix: String, returns: String, vararg parameters: String) =
@@ -2479,38 +2758,12 @@ private fun patchScheduledNavBadgeTints(sites: Map<String, MutableMethod>) {
     val dot = sites.getValue("nav unread dot")
     val pill = sites.getValue("nav badge pill")
 
-    fun MutableMethod.backgroundLoad(): Pair<Int, Int> = requireExactlyOne("NewX nav badge background color in $this",
-        instructions.indices.mapNotNull { index ->
-            val load = instructions[index] as? TwoRegisterInstruction ?: return@mapNotNull null
-            val field = instructions[index].getReference<FieldReference>()
-            if (load.opcode != Opcode.IGET_WIDE || field?.definingClass?.startsWith("Lcom/x/compose/theme/") != true) {
-                return@mapNotNull null
-            }
-            val shape = instructions.getOrNull(index + 1) as? OneRegisterInstruction ?: return@mapNotNull null
-            val call = instructions.getOrNull(index + 2) ?: return@mapNotNull null
-            if (shape.opcode != Opcode.SGET_OBJECT || !call.isBackgroundCall()) return@mapNotNull null
-            val registers = call.registersUsed
-            if (registers.size != 4 || registers[1] != load.registerA || registers[2] != load.registerA + 1 ||
-                registers[3] != shape.registerA || shape.registerA in load.registerA..load.registerA + 1) return@mapNotNull null
-            index to load.registerA
-        })
+    fun MutableMethod.backgroundLoad() =
+        requireExactlyOne("NewX nav badge background color in $this", navBadgeBackgrounds())
 
     val dotBackground = dot.backgroundLoad()
     val pillBackground = pill.backgroundLoad()
-    val pillCalls = pill.instructions
-    val pillText = requireExactlyOne("NewX nav badge white text argument", pillCalls.indices.mapNotNull { index ->
-        val load = pillCalls[index] as? WideLiteralInstruction ?: return@mapNotNull null
-        if (load.opcode != Opcode.CONST_WIDE || load.wideLiteral != 0xFFFFFFFF00000000UL.toLong()) return@mapNotNull null
-        val register = (load as? OneRegisterInstruction)?.registerA ?: return@mapNotNull null
-        val exactTextCall = (index + 1 until minOf(index + 32, pillCalls.size)).any { callIndex ->
-            val target = pillCalls[callIndex].getReference<MethodReference>() ?: return@any false
-            target.definingClass.startsWith("Landroidx/compose/material3/") &&
-                target.parameterTypes.take(3).map(CharSequence::toString) == listOf("Ljava/lang/String;", MODIFIER_DESCRIPTOR, "J") &&
-                pillCalls.invokeArgumentRegister(callIndex, target, 2) == register &&
-                pill.provesValueFromInstruction(index, register, callIndex, register)
-        }
-        if (exactTextCall) index to register else null
-    })
+    val pillText = requireExactlyOne("NewX nav badge white text argument", pill.navBadgeWhiteTexts(composeWhiteFields()))
     if (pillText.first <= pillBackground.first || !dot.hasOnlyFallThroughInto(dotBackground.first + 1) ||
         !pill.hasOnlyFallThroughInto(pillBackground.first + 1) || !pill.hasOnlyFallThroughInto(pillText.first + 1)
     ) throw PatchException("NewX nav badge color order or control flow moved")
@@ -2533,12 +2786,14 @@ private fun patchScheduledNavBadgeTints(sites: Map<String, MutableMethod>) {
 private fun patchScheduledStockBlueAccents(sites: Map<String, MutableMethod>) {
     val stockBlue = 0xFF1D9BF000000000UL.toLong()
     val hook = methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->uiStockBlueAccent(J)J")
+    val blueFields = colorConstantFields("Lcom/x/compose/core/", 0xFF1D9BF0L)
     // Exact tint arguments to the icon renderer, not shared status or artwork colors.
     listOf("blue toolbar icon", "blue feedback row", "boosted post label").forEach { label ->
         val method = sites.getValue(label)
         val body = method.instructions
         val load = requireExactlyOne("Stock UI blue literal in $label", body.indices.filter { index ->
-            body[index].wideColorLiteralOrNull() == stockBlue
+            body[index].wideColorLiteralOrNull() == stockBlue ||
+                body[index].opcode == Opcode.SGET_WIDE && body[index].getReference<FieldReference>().toString() in blueFields
         })
         val register = (body[load] as? OneRegisterInstruction)?.registerA
             ?: throw PatchException("Stock UI blue load has no destination in $label")
@@ -2701,7 +2956,7 @@ private fun patchScheduledAdditionalXdsAccents(sites: Map<String, MutableMethod>
     // Stock "Upgrade" uses buttonBrand. The separate "Subscribe" branch uses another role.
     patchScheduledBrandFill(sites.getValue("live chat upsell"), scheme, drawsFill = false, tag = "live_chat_upsell_cta")
     // The component's same branch selects the brand fill and on-color text. Other button kinds keep both roles.
-    patchScheduledBrandFill(sites.getValue("XDS button"), scheme, drawsFill = true)
+    sites["XDS button"]?.let { patchScheduledBrandFill(it, scheme, drawsFill = true) }
 }
 
 private fun MutableMethod.removeAuditedXdsRead(index: Int, field: FieldReference, color: Int, receiver: Int) {

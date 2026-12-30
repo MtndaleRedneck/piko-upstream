@@ -292,10 +292,27 @@ public class FollowingJumpDiagnosticsTest {
     @Test public void deepSleepIsNotAClockChange() throws Exception {
         record();
         frame(2);
-        advance(3_600_000); // suspended for an hour: both clocks move together
+        ShadowSystemClock.simulateDeepSleep(Duration.ofHours(1)); // uptime stands still, elapsed time does not
         frame(3);
         FollowingJumpDiagnostics.gapEvent("FOLLOWING", 7);
         assertFalse(FollowingJumpDiagnostics.report().contains("phone clock changed"));
+    }
+
+    @Test public void aClockSetForwardIsNoted() throws Exception {
+        record();
+        frame(2);
+        wallShift += 3_600_000L;
+        FollowingJumpDiagnostics.gapEvent("FOLLOWING", 7);
+        assertTrue(FollowingJumpDiagnostics.report().contains("phone clock changed"));
+    }
+
+    @Test public void aCorrectionDuringSleepIsStillNoted() throws Exception {
+        record();
+        frame(2);
+        ShadowSystemClock.simulateDeepSleep(Duration.ofHours(1));
+        wallShift -= 3_600_000L; // same wall reading as before the sleep
+        FollowingJumpDiagnostics.gapEvent("FOLLOWING", 7);
+        assertTrue(FollowingJumpDiagnostics.report().contains("phone clock changed"));
     }
 
     @Test public void aClockSetBackKeepsOrderAndIsNoted() throws Exception {

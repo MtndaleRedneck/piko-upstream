@@ -56,6 +56,23 @@ public final class DynamicColorPalette {
     private static final int[] DESIGN_SURFACES = {0x1B1B1E, 0x232328, 0x26262D, 0x2E2E36, 0x3A3A43};
     private static final int[] DARKER_SURFACES = {0x171719, 0x202024, 0x242429, 0x2C2C33, 0x383841};
     private static volatile boolean charcoalAvailable;
+    private static volatile boolean likeToggleAvailable;
+
+    /** Builds that had the Like color switch keep it beside the new theme menu. */
+    public static void registerLikeToggle() {
+        likeToggleAvailable = true;
+        registerLikeToggle(true);
+    }
+
+    public static void registerHiddenLikeToggle() {
+        registerLikeToggle(false);
+    }
+
+    private static void registerLikeToggle(boolean visible) {
+        SettingsRegistry.registerToggle("newx.appearance.theme", DYNAMIC_LIKE_SETTING,
+                "piko_newx_dynamic_color_like_title", "piko_newx_dynamic_color_like_summary", 200, visible);
+        SettingsRegistry.configureToggle(DYNAMIC_LIKE_SETTING, false, true);
+    }
 
     /** Invoked during the shared settings load only on the verified NewX target. */
     public static void registerCharcoalStyles() {
@@ -763,7 +780,8 @@ public final class DynamicColorPalette {
     }
 
     private static boolean isLikeThemingEnabled() {
-        return isEnabled() && SettingsRegistry.getBooleanOrDefault(DYNAMIC_LIKE_SETTING, false);
+        return (isEnabled() || likeToggleAvailable && isScheduledAccentEnabled())
+                && SettingsRegistry.getBooleanOrDefault(DYNAMIC_LIKE_SETTING, false);
     }
 
     private static long dynamicColor(boolean dark, String lightName, String darkName) {
