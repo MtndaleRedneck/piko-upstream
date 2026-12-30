@@ -78,7 +78,7 @@ val disableAutoReturnHomePatch =
             newXToggle(
                 id = "newx.timeline.disable_auto_return_home",
                 category = Categories.TIMELINE,
-                strings = settingStrings("piko_newx_disable_auto_return_home_title"),
+                strings = settingStrings("piko_newx_disable_auto_return_home", summary = false),
                 order = 105,
                 defaultValue = true,
             )

@@ -235,7 +235,7 @@ val newXBookmarkFoldersPatch =
                 group(Groups.BACKUP_RESTORE) {
                     action(
                         id = "newx.advanced.backup_restore.export_bookmarks",
-                        strings = settingStrings("piko_newx_export_bookmark_folders_title"),
+                        strings = settingStrings("piko_newx_export_bookmark_folders", summary = false),
                         order = 300,
                         handlerClassDescriptor = EXPORT_BOOKMARK_FOLDERS_ACTION_DESCRIPTOR,
                     )
