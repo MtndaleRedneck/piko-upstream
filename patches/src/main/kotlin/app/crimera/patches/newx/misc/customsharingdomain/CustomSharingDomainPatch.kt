@@ -4,6 +4,7 @@ import app.crimera.patches.newx.utils.unsupportedOnMount
 import app.crimera.patches.newx.misc.extension.newXExtensionPatch
 import app.crimera.patches.newx.settings.Categories
 import app.crimera.patches.newx.settings.newXTextInput
+import app.crimera.patches.settings.InputKind
 import app.crimera.patches.settings.settingStrings
 import app.crimera.patches.newx.utils.Constants.COMPATIBILITY_NEW_X
 import app.crimera.bytecode.Block
@@ -258,6 +259,7 @@ val newXCustomSharingDomainPatch =
             strings = settingStrings("piko_newx_custom_sharing_domain"),
             order = 500,
             defaultValue = "",
+            inputKind = InputKind.URI,
             validatorClassDescriptor = CUSTOM_DOMAIN_VALIDATOR_DESCRIPTOR,
         )
 
@@ -697,11 +699,11 @@ private fun Block.rewriteSharedUrl(register: Int) {
 }
 
 /**
- * Rewrites the URL in front of [instructionIndex] keeping every incoming branch on the original
- * instruction, which is what the plain `addInstructions` this replaces did.
+ * Rewrites the URL in front of the call at [instructionIndex]. A post share that already carries its
+ * link branches straight to the call, so incoming branches have to run the rewrite too.
  */
 private fun MutableMethod.addSharedUrlRewrite(instructionIndex: Int, register: Int) {
-    insertHook(index = instructionIndex, relocateBranchTargets = false) { rewriteSharedUrl(register) }
+    insertHook(index = instructionIndex, relocateBranchTargets = true) { rewriteSharedUrl(register) }
 }
 
 /**

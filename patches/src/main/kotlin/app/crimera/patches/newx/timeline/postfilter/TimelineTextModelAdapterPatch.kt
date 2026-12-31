@@ -88,7 +88,6 @@ private object CanonicalPostModelFingerprint : Fingerprint(
 )
 
 private object PostEntityListModelFingerprint : Fingerprint(
-    definingClass = "Lcom/x/models/text/",
     name = "toString",
     returnType = STRING_DESCRIPTOR,
     parameters = emptyList(),
@@ -96,7 +95,6 @@ private object PostEntityListModelFingerprint : Fingerprint(
 )
 
 private object MentionEntityModelFingerprint : Fingerprint(
-    definingClass = "Lcom/x/models/text/",
     name = "toString",
     returnType = STRING_DESCRIPTOR,
     parameters = emptyList(),
@@ -104,7 +102,6 @@ private object MentionEntityModelFingerprint : Fingerprint(
 )
 
 private object MinimalUserModelFingerprint : Fingerprint(
-    definingClass = "Lcom/x/models/",
     name = "toString",
     returnType = STRING_DESCRIPTOR,
     parameters = emptyList(),

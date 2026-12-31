@@ -56,7 +56,6 @@ internal fun resolveNewXIconField(
     val drawableId = resourceId(ResourceType.DRAWABLE, drawableName)
     val fingerprint =
         Fingerprint(
-            definingClass = "Lcom/x/icons/",
             name = "<clinit>",
             returnType = "V",
             parameters = emptyList(),
