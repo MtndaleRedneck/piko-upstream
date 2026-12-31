@@ -197,7 +197,8 @@ public final class TimelineGapBridge {
                 boolean followViewport = enabled() && (home.followViewport || !idle);
                 Pose current = a.pose(state);
                 String reason = a.closed(repo) ? "timeline closed"
-                        : followViewport ? (click.visibleLowerPost(current) == null ? "the button or its posts left the screen" : null)
+                        // While following, leaving the screen is judged when the posts arrive, not now.
+                        : followViewport ? null
                         : !idle ? "list still moving when the load started" : click.mismatch(current);
                 home.followViewport = followViewport;
                 if (reason != null) { note(home, reason); continue; }
@@ -254,9 +255,11 @@ public final class TimelineGapBridge {
             home.followViewport = followViewport;
             Pose current = a.pose(state);
             Row lower;
+            boolean away = false;
             if (followViewport) {
                 lower = anchor.visibleLowerPost(current);
-                if (lower == null) { drop(home, "the button or its posts left the screen"); return; }
+                // Scrolled off for now: keep the saved spot, the user may be back before the posts are.
+                if (lower == null) { away = true; lower = anchor.below; }
             } else {
                 reason = idle ? anchor.mismatch(current) : "list was moving while loading";
                 if (reason != null) { drop(home, reason); return; }
@@ -277,7 +280,8 @@ public final class TimelineGapBridge {
                 if (id.equals(anchor.gap.id)) stillHasGap = true;
                 if (postId(id)) newPost = true;
             }
-            if (newPost) {
+            LoadStep step = loadStep(away, newPost, stillHasGap);
+            if (step == LoadStep.APPLY) {
                 home.pending = null;
                 Object pos = a.position.get(state);
                 // Native pre-measure backfills predecessors for negative offsets,
@@ -286,10 +290,20 @@ public final class TimelineGapBridge {
                 a.setPosition.invoke(pos, below, -lower.offset);
                 a.positionKey.set(pos, lower.key);
                 FollowingJumpDiagnostics.gapEvent(home.kind, 6);
-            } else if (!stillHasGap) drop(home, "the button went away with no new posts");
+            } else if (step == LoadStep.OFF_SCREEN) {
+                drop(home, "the button or its posts left the screen");
+            } else if (step == LoadStep.NOTHING_NEW) drop(home, "the button went away with no new posts");
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             drop(home, "could not read the list (" + ignored.getClass().getSimpleName() + ")");
         }
+    }
+
+    enum LoadStep { WAIT, APPLY, OFF_SCREEN, NOTHING_NEW }
+
+    /** What one measure pass does with a saved spot; {@code away} means it can't be applied right now. */
+    static LoadStep loadStep(boolean away, boolean newPost, boolean stillHasGap) {
+        if (newPost) return away ? LoadStep.OFF_SCREEN : LoadStep.APPLY;
+        return stillHasGap ? LoadStep.WAIT : LoadStep.NOTHING_NEW;
     }
 
     private static void drop(Home home, String reason) {

@@ -6,6 +6,7 @@ import android.app.FragmentManager;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.provider.DocumentsContract;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -80,16 +81,28 @@ public final class BookmarkFoldersFilePicker extends Fragment {
     }
 
     private static void export(Context context, Uri uri) {
+        boolean opened = false;
         try {
             try (OutputStream stream = context.getContentResolver().openOutputStream(uri, "wt")) {
                 if (stream == null) throw new IOException("Could not open bookmark folders export destination");
+                opened = true;
                 BookmarkFolderStore.shared().exportDatabase(context, stream);
             }
             // Shown only after the stream is closed, so the file is complete when the user sees it.
             Utils.showToastShort(BookmarkFolderSheet.str("piko_newx_bookmark_folders_file_exported"));
         } catch (Exception exception) {
             NewXLogger.printException(() -> "Failed to export bookmark folders to file", exception);
+            if (opened) deletePartialExport(context, uri);
             Utils.showToastShort(BookmarkFolderSheet.str("piko_newx_bookmark_folders_export_failed"));
+        }
+    }
+
+    /** Opening truncated the file, so what is left is not a usable backup. */
+    private static void deletePartialExport(Context context, Uri uri) {
+        try {
+            DocumentsContract.deleteDocument(context.getContentResolver(), uri);
+        } catch (Exception exception) {
+            NewXLogger.printException(() -> "Could not remove a partial bookmark folders export", exception);
         }
     }
 

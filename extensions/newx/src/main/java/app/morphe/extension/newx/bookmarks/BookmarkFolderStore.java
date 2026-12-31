@@ -648,8 +648,11 @@ public final class BookmarkFolderStore {
         File tempFile = null;
         SQLiteDatabase importDb = null;
         try {
-            PushbackInputStream input = new PushbackInputStream(source);
+            PushbackInputStream input = new PushbackInputStream(source, 3);
+            skipByteOrderMark(input);
             int first = input.read();
+            // Hand-saved JSON may start with blank lines; a database file starts with "S".
+            while (first == ' ' || first == '\t' || first == '\r' || first == '\n') first = input.read();
             if (first == -1) return null;
             input.unread(first);
             Library incoming;
@@ -680,7 +683,13 @@ public final class BookmarkFolderStore {
                     SavedPost parsed = entry.getValue();
                     if (isBlank(id) || parsed == null) continue;
                     if (!posts.containsKey(id)) postsAdded++;
-                    mergeIntoMemory(parsed);
+                    // A backup older than what is saved here must not overwrite it.
+                    SavedPost existing = posts.get(id);
+                    if (existing != null && existing.savedAtMillis > parsed.savedAtMillis) {
+                        posts.put(id, mergeSnapshot(parsed, existing));
+                    } else {
+                        mergeIntoMemory(parsed);
+                    }
                 }
 
                 int foldersAdded = 0;
@@ -736,6 +745,18 @@ public final class BookmarkFolderStore {
                 deleteTempDbFiles(tempFile);
             }
         }
+    }
+
+    private static void skipByteOrderMark(PushbackInputStream input) throws IOException {
+        byte[] mark = new byte[3];
+        int length = 0;
+        while (length < mark.length) {
+            int read = input.read(mark, length, mark.length - length);
+            if (read < 0) break;
+            length += read;
+        }
+        boolean isMark = length == 3 && mark[0] == (byte) 0xEF && mark[1] == (byte) 0xBB && mark[2] == (byte) 0xBF;
+        if (!isMark && length > 0) input.unread(mark, 0, length);
     }
 
     @Nullable

@@ -62,6 +62,11 @@ public class BookmarkFolderMigrationTest {
         assertEquals(1, summary.getFoldersAdded());
         assertEquals(1, summary.getPostsAdded());
         assertEquals("Saved", store.postsInFolder(context, "z").get(0).getText());
+        // A hand-saved copy with a byte order mark still imports, and an older one does not overwrite.
+        String older = "\uFEFF\n" + old.replace("\"Saved\",\"savedAtMillis\":7", "\"Stale\",\"savedAtMillis\":3");
+        org.junit.Assert.assertNotNull(store.importDatabase(context,
+                new java.io.ByteArrayInputStream(older.getBytes(StandardCharsets.UTF_8))));
+        assertEquals("Saved", store.postsInFolder(context, "z").get(0).getText());
         // And the database backup made above imports too.
         org.junit.Assert.assertNotNull(store.importDatabase(context,
                 new java.io.ByteArrayInputStream(backup.toByteArray())));

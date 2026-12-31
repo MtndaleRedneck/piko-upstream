@@ -59,6 +59,16 @@ public class TimelineGapAnchorTest {
         assertNull(saved.visibleLowerPost(pose(0, 1962, above, below)));
     }
 
+    /** Scrolling away and back before the posts arrive must not lose the saved spot. */
+    @Test
+    public void leavingTheButtonOnlyMattersWhenThePostsArrive() {
+        assertEquals(TimelineGapBridge.LoadStep.WAIT, TimelineGapBridge.loadStep(true, false, true));
+        assertEquals(below, saved.visibleLowerPost(pose(0, 1962, above, button, below)));
+        assertEquals(TimelineGapBridge.LoadStep.APPLY, TimelineGapBridge.loadStep(false, true, false));
+        assertEquals(TimelineGapBridge.LoadStep.OFF_SCREEN, TimelineGapBridge.loadStep(true, true, false));
+        assertEquals(TimelineGapBridge.LoadStep.NOTHING_NEW, TimelineGapBridge.loadStep(true, false, false));
+    }
+
     @Test
     public void aLeftOverScrollFractionStillCountsAsStill() {
         org.junit.Assert.assertTrue(GapAnchorGeometry.atRest(false, 0f));

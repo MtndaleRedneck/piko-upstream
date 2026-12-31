@@ -145,7 +145,7 @@ public final class PatchPathDiagnostics implements SettingsActionHandler {
     public static void alternateInline() { hit(57); }
 
     private static final String[] SETTINGS = {
-        "disable_bottom_home_retap", "classic_compose_bar", "classic_compose_quill",
+        "disable_bottom_home_retap", "compose_in_nav_bar", "classic_compose_quill",
         "classic_navigation_icons", "timeline_photo_mosaic", "following_scroll_indicator", "force_glass_navigation",
         "reverse_bar_auto_hide", "hide_glass_bar_on_post"
     };
