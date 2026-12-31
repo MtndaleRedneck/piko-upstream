@@ -280,8 +280,8 @@ public final class TimelineGapBridge {
                 if (id.equals(anchor.gap.id)) stillHasGap = true;
                 if (postId(id)) newPost = true;
             }
-            LoadStep step = loadStep(away, newPost, stillHasGap);
-            if (step == LoadStep.APPLY) {
+            GapAnchorGeometry.LoadStep step = GapAnchorGeometry.loadStep(away, newPost, stillHasGap);
+            if (step == GapAnchorGeometry.LoadStep.APPLY) {
                 home.pending = null;
                 Object pos = a.position.get(state);
                 // Native pre-measure backfills predecessors for negative offsets,
@@ -290,20 +290,12 @@ public final class TimelineGapBridge {
                 a.setPosition.invoke(pos, below, -lower.offset);
                 a.positionKey.set(pos, lower.key);
                 FollowingJumpDiagnostics.gapEvent(home.kind, 6);
-            } else if (step == LoadStep.OFF_SCREEN) {
+            } else if (step == GapAnchorGeometry.LoadStep.OFF_SCREEN) {
                 drop(home, "the button or its posts left the screen");
-            } else if (step == LoadStep.NOTHING_NEW) drop(home, "the button went away with no new posts");
+            } else if (step == GapAnchorGeometry.LoadStep.NOTHING_NEW) drop(home, "the button went away with no new posts");
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             drop(home, "could not read the list (" + ignored.getClass().getSimpleName() + ")");
         }
-    }
-
-    enum LoadStep { WAIT, APPLY, OFF_SCREEN, NOTHING_NEW }
-
-    /** What one measure pass does with a saved spot; {@code away} means it can't be applied right now. */
-    static LoadStep loadStep(boolean away, boolean newPost, boolean stillHasGap) {
-        if (newPost) return away ? LoadStep.OFF_SCREEN : LoadStep.APPLY;
-        return stillHasGap ? LoadStep.WAIT : LoadStep.NOTHING_NEW;
     }
 
     private static void drop(Home home, String reason) {
