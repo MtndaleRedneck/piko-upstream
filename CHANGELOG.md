@@ -18,7 +18,7 @@
 
 ### 🔧 Improvements
 
-* **NewX:** harden resolvers against R8 churn ([e5fdf68](https://github.com/crimera/piko/commit/e5fdf68f0d461904b8b5c381e66ad7183f059a80))
+* **NewX:** upstream R8 resolver hardening is only partly included in this fork; most of it did not build against the fork's resolvers and was not taken
 * **NewX:** rename bookmark sync setting, gate inline unbookmark, and harden provider hook ([e03dbc0](https://github.com/crimera/piko/commit/e03dbc04ed4839ce2c8e28afe9d6c5527fde3ca2))
 
 ## [3.14.0-dev.2](https://github.com/crimera/piko/compare/v3.14.0-dev.1...v3.14.0-dev.2) (2026-12-30)
