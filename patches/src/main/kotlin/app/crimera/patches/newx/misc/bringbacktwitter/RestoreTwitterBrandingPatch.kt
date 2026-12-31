@@ -146,7 +146,7 @@ internal fun hasObjectAndIntParameterShape(
     // a completion lambda; 12.48 alpha passes two style/color Ints); auxiliary types fail closed.
     return descriptors.size >= 2 &&
         descriptors.count { it == "I" } >= 1 &&
-        descriptors.all { it == "I" || it == "Z" || it.startsWith("L") } &&
+        descriptors.all { it == "I" || it.startsWith("L") } &&
         if (objectType == null) {
             descriptors.any { it.startsWith("L") }
         } else {
@@ -157,9 +157,9 @@ internal fun hasObjectAndIntParameterShape(
 /** The normal-dismiss fallback: the callback object plus auxiliary objects, no Int. */
 internal fun isLaunchRevealFallbackShape(parameterTypes: List<CharSequence>, callbackType: String): Boolean {
     val descriptors = parameterTypes.map(CharSequence::toString)
-    return descriptors.count { it == callbackType } == 1 &&
+    return descriptors.firstOrNull() == callbackType &&
         descriptors.none { it == "I" } &&
-        descriptors.all { it == "Z" || it.startsWith("L") }
+        descriptors.all { it.startsWith("L") }
 }
 
 internal fun isLaunchRevealRenderer(method: Method): Boolean =
@@ -194,11 +194,14 @@ private object TwitterLaunchRevealMarkerFingerprint : Fingerprint(
 )
 
 private fun Method.launchRevealViewParameter(): String? {
-    val (flags, objects) = parameterTypes.map(CharSequence::toString).partition { it == "Z" }
-    if (objects.any { !it.startsWith("L") }) return null
+    val parameters = parameterTypes.map(CharSequence::toString)
     return when {
-        !AccessFlags.STATIC.isSet(accessFlags) -> objects.singleOrNull().takeIf { flags.isEmpty() }
-        objects.size == 2 && definingClass in objects -> objects.singleOrNull { it != definingClass }
+        !AccessFlags.STATIC.isSet(accessFlags) && parameters.size == 1 ->
+            parameters[0].takeIf { it.startsWith("L") }
+        AccessFlags.STATIC.isSet(accessFlags) &&
+            parameters.size == 2 &&
+            parameters[0] == definingClass ->
+            parameters[1].takeIf { it.startsWith("L") }
         else -> null
     }
 }

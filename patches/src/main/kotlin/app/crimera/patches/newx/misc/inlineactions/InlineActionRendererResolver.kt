@@ -730,3 +730,49 @@ internal fun Instruction.argumentRegister(reference: MethodReference, parameterI
     }
     return registers.getOrNull(word)
 }
+
+internal sealed interface ValueOrigin {
+    data class Definition(val index: Int, val register: Int) : ValueOrigin
+    data class Parameter(val register: Int) : ValueOrigin
+}
+
+/**
+ * Resolves the single proven origin of [register] at [index], tracing through hoisted parameter
+ * copies (`move-object vX, pN`) back to the originating parameter register when possible.
+ */
+internal fun Method.resolveValueOriginAt(index: Int, register: Int): ValueOrigin? {
+    val impl = implementation ?: return null
+    val parameterOrigins = (p0Register until impl.registerCount).filter { paramReg ->
+        provesParameterValue(index, register, paramReg)
+    }.map { ValueOrigin.Parameter(it) }
+    if (parameterOrigins.isNotEmpty()) {
+        return parameterOrigins.singleOrNull()
+    }
+    val code = impl.instructions.toList()
+    return code.indices.filter { definition ->
+        definition < index &&
+            code[definition].opcode != Opcode.CHECK_CAST &&
+            code[definition].destinationRegisterOrNull() == register &&
+            provesValueFromInstructionOnSourcePaths(definition, register, index, register)
+    }.map { ValueOrigin.Definition(it, register) }.singleOrNull()
+}
+
+/**
+ * The next instruction that reads or writes [register] after [index], following unconditional gotos.
+ * Instructions that leave the register alone may sit in between, so callers do not depend on
+ * distance. Null when control splits or ends first.
+ */
+internal fun Method.nextUseOf(register: Int, index: Int): Int? {
+    val code = implementation?.instructions?.toList() ?: return null
+    val successors = normalControlFlowSuccessors() ?: return null
+    val visited = mutableSetOf(index)
+    var current = successors.getOrNull(index)?.singleOrNull() ?: return null
+    while (visited.add(current)) {
+        val instruction = code[current]
+        val destination = instruction.destinationRegisterOrNull()
+        val overwritesHigh = destination != null && instruction.opcode.setsWideRegister() && destination + 1 == register
+        if (register in instruction.registersUsed || overwritesHigh) return current
+        current = successors[current].singleOrNull() ?: return null
+    }
+    return null
+}

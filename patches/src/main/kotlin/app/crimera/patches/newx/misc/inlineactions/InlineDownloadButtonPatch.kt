@@ -404,8 +404,8 @@ val newXInlineDownloadButtonPatch =
             // ic_vector_share branch. Share/ic_vector_share_android is a separate native action
             // and must remain untouched. The sign of the captured size is the complete download
             // discriminator; normalize it before layout and read the original sign at icon choice.
-            val shareIconField = resolveIconField("ic_vector_share")
-            val incomingIconField = resolveIconField("ic_vector_incoming_stroke")
+            val shareIconField = resolveDownloadIconField("ic_vector_share")
+            val incomingIconField = resolveDownloadIconField("ic_vector_incoming_stroke")
             if (shareIconField.type != incomingIconField.type) {
                 throw PatchException("NewX inline icon types differ")
             }
@@ -1171,7 +1171,7 @@ private fun MutableClass.requireBooleanHelper(
         },
     )
 
-private fun resolveIconField(resourceName: String): FieldReference {
+internal fun resolveDownloadIconField(resourceName: String): FieldReference {
     val iconResourceId = resourceId(ResourceType.DRAWABLE, resourceName)
     val fields =
         Fingerprint(

@@ -1799,13 +1799,13 @@ private fun patchHandleLongPressEntryBridge(
     }
 }
 
-internal data class LongClickHookSite(
+internal data class InlineActionEventHookSite(
     val hookIndex: Int,
     val castRegister: Int,
     val presenterRegister: Int,
 )
 
-internal fun resolveInlineActionLongClickHookSite(
+internal fun resolveInlineActionEventHookSite(
     eventHandler: Method,
     eventDescriptor: String,
     eventLabel: String,

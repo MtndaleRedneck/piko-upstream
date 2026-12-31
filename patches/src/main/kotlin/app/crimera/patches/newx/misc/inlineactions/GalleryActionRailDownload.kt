@@ -11,7 +11,6 @@ import app.crimera.patches.common.requireExactlyOne
 import app.crimera.patches.common.scopedMatchAll
 import app.crimera.patches.newx.models.ResolvedNewXInlineActionModels
 import app.crimera.patches.newx.models.ResolvedNewXInlineDownloadModels
-import app.crimera.patches.newx.settings.resolveNewXIconField
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.literal
@@ -56,8 +55,7 @@ internal fun patchGalleryActionRailDownload(
     }
     val shareLabel = resourceId(ResourceType.STRING, "button_action_share").toInt()
     val downloadLabel = resourceId(ResourceType.STRING, "download").toInt()
-    val downloadIcon =
-        resolveNewXIconField(drawableName = "ic_vector_incoming_stroke", label = "gallery download")
+    val downloadIcon = resolveDownloadIconField("ic_vector_incoming_stroke")
 
     patchGalleryActionRank(actionType, twitterShare)
     patchGalleryActionItemRenderer(
