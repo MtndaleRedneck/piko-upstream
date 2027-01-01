@@ -1,7 +1,7 @@
 {
-  "version": "3.14.0-dev.3-ui.11",
-  "created_at": "2027-01-01T04:59:04Z",
-  "description": "The Dim and Charcoal choices are back in the Dark mode popup.\n\n- On X 12.54.3 the popup in the side menu showed only Off, On and Use device settings. It now has the Dim and Charcoal selector again\n- The same choices also stay under Settings > Appearance\n- After patching, open the popup once to check it. If anything looks wrong, 3.14.0-dev.3-ui.10 is still available\n\nNot tried on a phone. Checked with unit tests and patch runs on X 12.48.1, 12.49.0, 12.50.0, 12.53.0 and 12.54.3.",
-  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.3-ui.11/patches-3.14.0-dev.3-ui.11.mpp",
-  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.3-ui.11"
+  "version": "3.14.0-dev.3-ui.12",
+  "created_at": "2027-01-01T05:55:13Z",
+  "description": "Patching is faster. No changes to how the app looks or works.\n\n- The \"Add Dim and Charcoal dark modes\" patch no longer searches the whole app over and over. The Compose button and nav bar patches got the same treatment\n- On a build machine with X 12.54.3, all patches together went from 17.6s to 8.1s. A phone is slower, so the gain there should be bigger, but it was not measured\n- The patched app is identical to 3.14.0-dev.3-ui.11 on X 12.48.1, 12.49.0, 12.50.0, 12.53.0 and 12.54.3\n\nNot tried on a phone. Checked with unit tests and patch runs on those five versions.",
+  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.3-ui.12/patches-3.14.0-dev.3-ui.12.mpp",
+  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.3-ui.12"
 }
