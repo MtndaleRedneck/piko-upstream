@@ -421,12 +421,22 @@ private fun PatchDefinition.configureThemePatch(scheduled: Boolean) {
 private fun installCharcoalThemeChooser() {
     val chooser = "$EXTENSION_PACKAGE/theme/CharcoalThemeChooser;"
     SettingsRegistrationState.inject { invokeStatic(methodReference("$chooser->register()V")) }
-    // 12.54 replaced X's Dark mode sheet with an Appearance screen, so the choices go there instead.
+    // The Dark mode popup holds the background rows. X's code shrinker moves it between classes (12.54
+    // folded it into a library class), so find it by shape. 12.54 also has an Appearance screen, which
+    // gets the same choices.
     val scheduleMode = nativeScheduleSetter().parameterTypes.single().toString()
-    val sheet = classDefByOrNull("Lcom/x/android/theme/impl/ui/a;")?.methods?.any {
-        it.parameterTypes.firstOrNull()?.toString() == scheduleMode
-    } == true
-    if (sheet) installNativeDarkModeRows(chooser) else installAppearanceScreenRows(chooser)
+    val pickers = mutableListOf<String>()
+    var appearanceScreen = false
+    classDefForEach { classDef ->
+        classDef.methods.forEach { method ->
+            if (method.isDarkModePicker(scheduleMode)) pickers += classDef.type
+            if (method.parameterTypes.firstOrNull()?.startsWith("Lcom/x/settings/") == true &&
+                method.implementation?.instructions?.any { it.isThemeEntries() } == true
+            ) appearanceScreen = true
+        }
+    }
+    installNativeDarkModeRows(chooser, requireExactlyOne("X Dark mode popup", pickers))
+    if (appearanceScreen) installAppearanceScreenRows(chooser)
     bindThemeChooserHost(chooser)
     // Keep legacy metadata for backups, but never display those values in the old Appearance control.
     val renderer = "Lapp/morphe/extension/crimera/settings/SettingsRenderer;"
@@ -513,13 +523,23 @@ private fun installCharcoalThemeChooser() {
         "$chooser->appearanceChoiceMatches(Ljava/lang/String;Ljava/lang/Object;$item)Z")
 }
 
+// The Appearance screen takes a settings state and lists the theme enum's entries; both class letters change.
+private fun Instruction.isThemeEntries() = getReference<MethodReference>()?.let {
+    it.definingClass.startsWith("Lcom/x/settings/accessibility/appearance/") && it.name == "getEntries" &&
+        it.returnType == "Lkotlin/enums/EnumEntries;"
+} == true
+
+/** X's Dark mode popup body: draws the Off, On and device rows for the schedule it is given. */
+private fun com.android.tools.smali.dexlib2.iface.Method.isDarkModePicker(mode: String) =
+    returnType == "V" && AccessFlags.STATIC.isSet(accessFlags) &&
+        parameterTypes.map(CharSequence::toString) == listOf(mode, "Lkotlin/jvm/functions/Function1;",
+            "Landroidx/compose/ui/Modifier;", "Landroidx/compose/runtime/Composer;", "I") &&
+        implementation?.instructions?.mapNotNull { it.getReference<FieldReference>() }
+            ?.filter { it.definingClass == mode && it.type == mode }?.map { it.name }
+            ?.containsAll(listOf("OFF", "ON", "AUTO")) == true
+
 /** Adds the background and accent rows under the System/Day/Night row of X's Appearance screen. */
 private fun installAppearanceScreenRows(chooser: String) {
-    // The screen takes a settings state and lists the theme enum's entries; both class letters change.
-    fun Instruction.isThemeEntries() = getReference<MethodReference>()?.let {
-        it.definingClass.startsWith("Lcom/x/settings/accessibility/appearance/") && it.name == "getEntries" &&
-            it.returnType == "Lkotlin/enums/EnumEntries;"
-    } == true
     val composer = "Landroidx/compose/runtime/Composer;"
     val screens = mutableListOf<Pair<com.android.tools.smali.dexlib2.iface.ClassDef, Method>>()
     classDefForEach { classDef ->
@@ -662,8 +682,7 @@ private fun resolveDividerCalls(): DividerCalls {
         requireExactlyOne("Compose spacer", spacers))
 }
 
-private fun installNativeDarkModeRows(chooser: String) {
-    val host = "Lcom/x/android/theme/impl/ui/a;"
+private fun installNativeDarkModeRows(chooser: String, host: String) {
     val mode = nativeScheduleSetter().parameterTypes.single().toString()
     val composer = "Landroidx/compose/runtime/Composer;"
     val function0 = "Lkotlin/jvm/functions/Function0;"
@@ -733,8 +752,9 @@ private fun installNativeDarkModeRows(chooser: String) {
         throw PatchException("Dark mode stock rows are no longer drawn together")
     }
 
-    val switchOwner = rowReference.definingClass
-    val stockSwitch = requireExactlyOne("Native X preference switch row", mutableClassDefBy(switchOwner).methods.filter {
+    // The shrinker can move the switch row away from the choice rows, so look for its shape everywhere.
+    val switchCandidates = mutableListOf<com.android.tools.smali.dexlib2.iface.Method>()
+    classDefForEach { classDef -> switchCandidates += classDef.methods.filter {
         val types = it.parameterTypes.map(CharSequence::toString)
         AccessFlags.PUBLIC.isSet(it.accessFlags) && AccessFlags.STATIC.isSet(it.accessFlags) &&
             it.returnType == "V" && types.size == 18 && types[0] == "Ljava/lang/String;" && types[1] == modifier &&
@@ -744,9 +764,11 @@ private fun installNativeDarkModeRows(chooser: String) {
             types[11].startsWith("Landroidx/compose/material3/") && types[8] == composable &&
             types.subList(9, 11) == listOf("Z", "Z") && types.subList(12, 15) == listOf(function0, function1, composer) &&
             types.subList(15, 18) == listOf("I", "I", "I") && types.none { type -> type == "J" || type == "D" }
-    })
+    } }
+    val stockSwitch = requireExactlyOne("Native X preference switch row", switchCandidates)
+    val switchOwner = stockSwitch.definingClass
     val switchRow = stockSwitch.toString()
-    val switchBody = stockSwitch.instructions
+    val switchBody = stockSwitch.implementation?.instructions?.toList().orEmpty()
     if (switchBody.count { it.opcode == Opcode.INVOKE_STATIC_RANGE &&
         it.getReference<MethodReference>()?.definingClass == switchOwner } != 1
     ) throw PatchException("Native X preference switch wrapper changed")
