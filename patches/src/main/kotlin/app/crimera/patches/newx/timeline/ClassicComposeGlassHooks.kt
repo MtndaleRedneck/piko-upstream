@@ -316,7 +316,6 @@ private fun installFullGlassComposePaint(
     }
 }
 
-private const val DRAW_SCOPE = "Landroidx/compose/ui/graphics/drawscope/d;"
 
 private fun rememberIndicatorSlots(row: app.morphe.patcher.util.proxy.mutableTypes.MutableMethod) {
     val types = row.parameterTypes.map(CharSequence::toString)
@@ -479,7 +478,9 @@ private fun installGlassIndicatorPaint(batch: DetachedNewXMethodBatch) {
     })
     val frame = body.take(pivot).takeLast(135)
     fun has(prefix: String) = body.take(pivot).any { it.getReference<com.android.tools.smali.dexlib2.iface.reference.TypeReference>()?.type == prefix }
-    if (body[pivot].registersUsed != listOf(1, 2) || !has(selection) || !has(geometry) || !has(DRAW_SCOPE) ||
+    if (body[pivot].registersUsed != listOf(1, 2) || !has(selection) || !has(geometry) || body.take(pivot).none {
+            it.getReference<com.android.tools.smali.dexlib2.iface.reference.TypeReference>()?.type?.startsWith(DRAW_SCOPE_PACKAGE) == true
+        } ||
         frame.none {
             val call = it.getReference<MethodReference>()
             call?.definingClass == geometry && call.returnType == "F" &&

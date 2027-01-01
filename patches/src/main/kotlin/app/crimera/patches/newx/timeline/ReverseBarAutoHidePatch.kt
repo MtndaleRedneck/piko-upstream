@@ -37,7 +37,7 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
 private const val REVERSE_BAR = "Lapp/morphe/extension/newx/timeline/ReverseBarAutoHide;"
 private const val HOME_TOP = "Lapp/morphe/extension/newx/timeline/HomeTopChrome;"
-private const val NESTED_SCROLL = "Landroidx/compose/ui/input/nestedscroll/a;"
+private const val NESTED_SCROLL_PACKAGE = "Landroidx/compose/ui/input/nestedscroll/"
 private const val UNIT_PACKAGE = "Landroidx/compose/ui/unit/"
 private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
 
@@ -64,9 +64,13 @@ val reverseBarAutoHidePatch = patch(
         val tabObservers = mutableListOf<ClassDef>()
         val homeClasses = mutableListOf<ClassDef>()
         classDefForEach { classDef ->
-            if (classDef.type.startsWith("Lcom/x/main/tabs/") && NESTED_SCROLL in classDef.interfaces) tabObservers += classDef
+            if (classDef.type.startsWith("Lcom/x/main/tabs/") &&
+                classDef.interfaces.any { it.startsWith(NESTED_SCROLL_PACKAGE) }) tabObservers += classDef
             if (classDef.type.startsWith("Lcom/x/home/tabbed/")) homeClasses += classDef
         }
+        // NestedScrollConnection is obfuscated as well: take it from the tab observers that implement it.
+        val nestedScroll = requireExactlyOne("Compose NestedScrollConnection", tabObservers
+            .flatMap { it.interfaces }.filter { it.startsWith(NESTED_SCROLL_PACKAGE) }.distinct())
         fun Method.body() = implementation?.instructions?.toList().orEmpty()
         fun ClassDef.preScroll() = methods.singleOrNull {
             it.returnType == "J" && it.parameterTypes.map(CharSequence::toString) == listOf("I", "J")
@@ -196,9 +200,9 @@ val reverseBarAutoHidePatch = patch(
         // Home creates one Material behavior used by its regular scaffold and glass header.
         // Subscribe to the same native bottom visibility inside that Home composition.
         val behaviors = homeClasses.mapNotNull { owner ->
-            if (owner.methods.none { it.parameterTypes.isEmpty() && it.returnType == NESTED_SCROLL }) return@mapNotNull null
+            if (owner.methods.none { it.parameterTypes.isEmpty() && it.returnType == nestedScroll }) return@mapNotNull null
             val observer = owner.fields.mapNotNull { field ->
-                homeClasses.singleOrNull { it.type == field.type && NESTED_SCROLL in it.interfaces }
+                homeClasses.singleOrNull { it.type == field.type && nestedScroll in it.interfaces }
             }.singleOrNull() ?: return@mapNotNull null
             owner.type to observer.type
         }
@@ -270,7 +274,7 @@ val reverseBarAutoHidePatch = patch(
         // Read it from what the app's own onPostFling implementations construct.
         val velocities = mutableSetOf<String>()
         classDefForEach { owner ->
-            if (NESTED_SCROLL in owner.interfaces) owner.methods.filter {
+            if (nestedScroll in owner.interfaces) owner.methods.filter {
                 it.returnType == "Ljava/lang/Object;" && it.parameterTypes.map(CharSequence::toString) ==
                     listOf("J", "J", "Lkotlin/coroutines/Continuation;")
             }.forEach { method ->
@@ -300,7 +304,7 @@ val reverseBarAutoHidePatch = patch(
                 body[i].opcode == Opcode.IGET_OBJECT && field?.definingClass == observerType && field.type == delegateType
             }) else 0
             if (name != "v" && body[site].getReference<FieldReference>()?.let {
-                    it.definingClass == observerType && it.type == NESTED_SCROLL
+                    it.definingClass == observerType && it.type == nestedScroll
                 } != true) throw PatchException("NewX Home Material scroll delegate changed")
             // The short native delegates have no dead local at entry. The clone's prologue
             // copies inputs back to their original DEX registers and reserves one byte slot.

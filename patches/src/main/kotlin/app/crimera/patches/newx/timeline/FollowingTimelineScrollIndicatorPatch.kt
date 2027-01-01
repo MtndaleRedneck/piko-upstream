@@ -63,6 +63,11 @@ private fun lazyState(references: List<String>): Boolean = listOf("c", "d").all 
         !it.contains("/staggeredgrid/") && !it.contains("/layout/") && it.endsWith(";->$name()Z") }
 }
 
+/** Compose's `materialize(composer, modifier)`: a top-level compose/ui static, under any obfuscated name. */
+private fun MethodReference.isModifierMaterialize() =
+    definingClass.startsWith("Landroidx/compose/ui/") && definingClass.count { it == '/' } == 3 &&
+        returnType == MODIFIER && parameterTypes.map(CharSequence::toString) == listOf(COMPOSER, MODIFIER)
+
 @Suppress("unused")
 val followingTimelineScrollIndicatorPatch = patch(
     name = "Restore scrollbar",
@@ -299,7 +304,7 @@ val followingTimelineScrollIndicatorPatch = patch(
 
         val (headerClass, headerMethod) = requireExactlyOne("NewX Home X header placement owner", headers.filter { (_, method) ->
             method.body().any { it.getReference<MethodReference>()?.let { ref ->
-                ref.definingClass == "Landroidx/compose/ui/a;" && ref.name == "d" } == true }
+                ref.isModifierMaterialize() } == true }
         })
         val headerMatch = requireExactlyOne("NewX Home X header placement owner", Fingerprint(
             definingClass = headerClass.type, name = headerMethod.name, returnType = "V", parameters = headerMethod.types(),
@@ -312,8 +317,9 @@ val followingTimelineScrollIndicatorPatch = patch(
             if (result.opcode != Opcode.MOVE_RESULT_OBJECT) return null
             return (index + 2..index + 14).firstNotNullOfOrNull { at ->
                 val call = header.instructions.getOrNull(at) as? Instruction35c
-                val descriptor = "Landroidx/compose/ui/a;->d(Landroidx/compose/runtime/Composer;$MODIFIER)$MODIFIER"
-                call?.takeIf { it.getReference<MethodReference>()?.toString() == descriptor && it.registerD == result.registerA }
+                call?.takeIf {
+                    it.getReference<MethodReference>()?.isModifierMaterialize() == true && it.registerD == result.registerA
+                }
                     ?.let { result.registerA to it }
             }
         }

@@ -292,10 +292,9 @@ internal fun resolveSideEffect(): String {
 
 /** ContentDrawScope.drawContent(): the only no-argument action on the node's content scope. */
 internal fun resolveDrawContent(): String {
-    val scope = "Landroidx/compose/ui/graphics/drawscope/d;"
     val names = mutableListOf<String>()
     classDefForEach { owner ->
-        if (!owner.type.startsWith("Landroidx/compose/ui/node/") || scope !in owner.interfaces) return@classDefForEach
+        if (!owner.type.startsWith("Landroidx/compose/ui/node/") || owner.interfaces.none { it.startsWith(DRAW_SCOPE_PACKAGE) }) return@classDefForEach
         owner.methods.filter {
             it.returnType == "V" && it.parameterTypes.isEmpty() && !AccessFlags.CONSTRUCTOR.isSet(it.accessFlags) &&
                 AccessFlags.PUBLIC.isSet(it.accessFlags)

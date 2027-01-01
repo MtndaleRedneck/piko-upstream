@@ -1,3 +1,9 @@
+## [3.14.0.15](https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.4-ui.15) (2027-01-01)
+
+### This build: 3.14.0-dev.4-ui.15
+
+* **X / Twitter / NewX:** Maintenance: scroll, bottom bar and header hooks no longer depend on the obfuscated names of Android UI library classes.
+
 ## [3.14.0.14](https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.4-ui.14) (2027-01-01)
 
 ### This build: 3.14.0-dev.4-ui.14

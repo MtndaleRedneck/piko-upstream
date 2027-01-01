@@ -8,7 +8,8 @@ import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 
-private const val DRAW_SCOPE = "Landroidx/compose/ui/graphics/drawscope/d;"
+/** Compose is obfuscated too, so its types are matched by package, never by their short class names. */
+internal const val DRAW_SCOPE_PACKAGE = "Landroidx/compose/ui/graphics/drawscope/"
 
 private const val OBJ = "Ljava/lang/Object;"
 internal const val GLASS_PACKAGE = "Lcom/x/ui/common/glass/"
@@ -29,13 +30,12 @@ internal fun glassIndicatorDraw() = Fingerprint(
                     call.parameterTypes.map(CharSequence::toString) == listOf("[F", "F")
             } &&
             code.any { it.opcode == Opcode.CHECK_CAST &&
-                it.getReference<com.android.tools.smali.dexlib2.iface.reference.TypeReference>()?.type == DRAW_SCOPE } &&
+                it.getReference<com.android.tools.smali.dexlib2.iface.reference.TypeReference>()?.type?.startsWith(DRAW_SCOPE_PACKAGE) == true } &&
             code.any { it.opcode == Opcode.CHECK_CAST && it.getReference<com.android.tools.smali.dexlib2.iface.reference.TypeReference>()
                 ?.type?.startsWith(GLASS_PACKAGE) == true }
     },
 )
 
-private const val DRAW_SCOPE_CLASS = "Landroidx/compose/ui/graphics/drawscope/d;"
 
 /**
  * The draw scope's size getter among [calls]. The scope also has a center getter with the same
@@ -43,7 +43,7 @@ private const val DRAW_SCOPE_CLASS = "Landroidx/compose/ui/graphics/drawscope/d;
  */
 internal fun drawScopeSizeGetter(calls: List<MethodReference>, scope: ClassDef): String {
     val name = requireExactlyOne("Compose draw scope size getter", calls
-        .filter { it.definingClass == DRAW_SCOPE_CLASS && it.parameterTypes.isEmpty() && it.returnType == "J" }
+        .filter { it.definingClass == scope.type && it.parameterTypes.isEmpty() && it.returnType == "J" }
         .map { it.name }.distinct())
     val getter = requireExactlyOne("Compose draw scope size declaration", scope.methods.filter {
         it.name == name && it.returnType == "J" && it.parameterTypes.isEmpty()
