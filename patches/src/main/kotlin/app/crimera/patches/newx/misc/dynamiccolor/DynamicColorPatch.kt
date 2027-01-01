@@ -422,21 +422,17 @@ private fun installCharcoalThemeChooser() {
     val chooser = "$EXTENSION_PACKAGE/theme/CharcoalThemeChooser;"
     SettingsRegistrationState.inject { invokeStatic(methodReference("$chooser->register()V")) }
     // The Dark mode popup holds the background rows. X's code shrinker moves it between classes (12.54
-    // folded it into a library class), so find it by shape. 12.54 also has an Appearance screen, which
-    // gets the same choices.
+    // folded it into a library class), so find it by shape.
     val scheduleMode = nativeScheduleSetter().parameterTypes.single().toString()
     val pickers = mutableListOf<String>()
-    var appearanceScreen = false
     classDefForEach { classDef ->
-        classDef.methods.forEach { method ->
-            if (method.isDarkModePicker(scheduleMode)) pickers += classDef.type
-            if (method.parameterTypes.firstOrNull()?.startsWith("Lcom/x/settings/") == true &&
-                method.implementation?.instructions?.any { it.isThemeEntries() } == true
-            ) appearanceScreen = true
-        }
+        if (classDef.methods.any { it.isDarkModePicker(scheduleMode) }) pickers += classDef.type
     }
-    installNativeDarkModeRows(chooser, requireExactlyOne("X Dark mode popup", pickers))
-    if (appearanceScreen) installAppearanceScreenRows(chooser)
+    val picker = requireExactlyOne("X Dark mode popup", pickers)
+    installNativeDarkModeRows(chooser, picker)
+    // Builds that still keep the popup in X's theme package have no Appearance theme row. 12.54 added
+    // that screen when it moved the popup out, so it gets the same choices.
+    if (!picker.startsWith("Lcom/x/android/theme/")) installAppearanceScreenRows(chooser)
     bindThemeChooserHost(chooser)
     // Keep legacy metadata for backups, but never display those values in the old Appearance control.
     val renderer = "Lapp/morphe/extension/crimera/settings/SettingsRenderer;"
