@@ -129,7 +129,15 @@ val hidePremiumUpsellPatch =
                     .distinctBy(MethodReference::toString)
             val routerCall = requireAtMostOne("NewX Home CTA router call", routerCalls)
 
-            if (routerCall != null) {
+            // The CTA variants the state can hold.
+            val variants = mutableListOf<String>()
+            classDefForEach { classDef ->
+                if (classDef.superclass == stateType || stateType in classDef.interfaces) variants += classDef.type
+            }
+
+            // With only Follow and the upgrade offer, drop the offer and keep Follow. Builds with
+            // more variants (12.54 adds a Grok Bot offer) clear the whole state, as before.
+            if (routerCall != null && variants.size == 2) {
                 val method =
                     requireExactlyOne(
                         "NewX Home CTA router",
@@ -145,11 +153,6 @@ val hidePremiumUpsellPatch =
                                 call.parameterTypes.map(CharSequence::toString) == rendererShape
                         },
                     )
-                // The two CTA variants: the Follow singleton the router names, and the upgrade one.
-                val variants = mutableListOf<String>()
-                classDefForEach { classDef ->
-                    if (classDef.superclass == stateType || stateType in classDef.interfaces) variants += classDef.type
-                }
                 val follow =
                     requireExactlyOne(
                         "NewX Follow CTA alternative",
