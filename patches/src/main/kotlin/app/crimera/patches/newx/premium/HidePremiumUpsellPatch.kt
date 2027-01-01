@@ -87,7 +87,7 @@ private const val MODIFIER = "Landroidx/compose/ui/Modifier;"
 /**
  * Some builds (12.53) hand the header's CTA state to a router that draws the Follow button itself
  * and passes everything else to the upgrade renderer. It is recognised by behaviour: a method the
- * header calls with the state, which reads one of the state's singleton variants (Follow).
+ * header calls in its own class, which reads one of the state's singleton variants (Follow).
  */
 private fun Method.readsSingletonOf(variants: List<String>) =
     implementation?.instructions?.any {
@@ -139,17 +139,15 @@ val hidePremiumUpsellPatch =
             // With only Follow and the upgrade offer, drop the offer and keep Follow. Builds with
             // more variants (12.54 adds a Grok Bot offer) clear the whole state, as before, and so
             // do builds whose header has no such router (12.48 to 12.50).
-            val stateCallees =
+            val headerCallees =
                 header.instructions.mapNotNull { it.getReference<MethodReference>() }
-                    .filter { call ->
-                        call.definingClass == header.definingClass &&
-                            stateType in call.parameterTypes.map(CharSequence::toString)
-                    }
+                    // No parameter filter: a router whose signature changed must still be found.
+                    .filter { call -> call.definingClass == header.definingClass }
                     .map(MethodReference::toString)
                     .toSet()
             val routers =
                 mutableClassDefBy(header.definingClass).methods.filter {
-                    it.toString() in stateCallees && it.readsSingletonOf(variants)
+                    it.toString() in headerCallees && it.readsSingletonOf(variants)
                 }
 
             if (variants.size == 2 && routers.isNotEmpty()) {
