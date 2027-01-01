@@ -1,7 +1,7 @@
 package app.crimera.patches.newx.misc.bookmarks
 
 import app.crimera.patches.newx.misc.inlineactions.provesValueFromInstruction
-import app.crimera.patches.newx.models.fieldForOutlinedToStringLabel
+import app.crimera.patches.newx.models.fieldForToStringLabel
 import app.crimera.patches.newx.models.replaceBridge
 import app.crimera.bytecode.Block
 import app.crimera.bytecode.RegisterLimit
@@ -26,7 +26,6 @@ import app.crimera.patches.newx.misc.inlineactions.findLiveParameterRegister
 import app.crimera.patches.newx.misc.inlineactions.normalControlFlowSuccessors
 import app.crimera.patches.newx.misc.inlineactions.parameterRegister
 import app.crimera.patches.newx.misc.inlineactions.provesParameterValue
-import app.crimera.patches.newx.misc.inlineactions.provesValueFromInstruction
 import app.crimera.patches.newx.misc.inlineactions.provesValueFromInstructionOnSourcePaths
 import app.crimera.patches.newx.misc.inlineactions.reachableIndicesFrom
 import app.crimera.patches.newx.misc.inlineactions.switchEntries
@@ -34,7 +33,6 @@ import app.crimera.patches.newx.models.ModelFieldAccessor
 import app.crimera.patches.newx.models.ResolvedNewXInlineActionModels
 import app.crimera.patches.newx.models.ResolvedNewXInlineMediaModels
 import app.crimera.patches.newx.models.ResolvedNewXPostModels
-import app.crimera.patches.newx.models.fieldForToStringLabel
 import app.crimera.patches.newx.models.newXInlineActionModelResolutionPatch
 import app.crimera.patches.newx.models.newXPostMediaModelResolutionPatch
 import app.crimera.patches.newx.models.newXPostModelResolutionPatch
@@ -441,7 +439,7 @@ val newXBookmarkFoldersPatch =
             }
             val clickEventDescriptor = clickMatch.originalClassDef.type
             val clickEntryField =
-                clickMatch.originalMethod.fieldForOutlinedToStringLabel(DID_CLICK_INLINE_ACTION_LABEL)
+                clickMatch.originalMethod.fieldForToStringLabel(DID_CLICK_INLINE_ACTION_LABEL)
             if (clickEntryField.type != inlineActionModels.inlineActionEntryDescriptor) {
                 throw PatchException(
                     "NewX DidClickInlineActionEntry field type ${clickEntryField.type} " +

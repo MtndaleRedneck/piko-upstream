@@ -1,3 +1,9 @@
+## [3.14.0.13](https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.4-ui.13) (2027-01-01)
+
+### This build: 3.14.0-dev.4-ui.13
+
+* **X / Twitter / NewX:** updated to stock Piko 3.14.0-dev.4, adds X 12.54.4 and puts Screenshot first in the share sheet
+
 ## [3.14.0.12](https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.3-ui.12) (2027-01-01)
 
 ### This build: 3.14.0-dev.3-ui.12
@@ -9,6 +15,26 @@
 ### This build: 3.14.0-dev.3-ui.11
 
 * **X / Twitter / NewX:** the Dim and Charcoal choices are back in the Dark mode popup
+## [3.14.0-dev.4](https://github.com/crimera/piko/compare/v3.14.0-dev.3...v3.14.0-dev.4) (2027-01-01)
+
+### 🐛 Bug Fixes
+
+* **NewX:** correct minSdk for supported prod versions ([1497178](https://github.com/crimera/piko/commit/1497178f82f80541ad8dd9a20af315947dc047f3))
+* **NewX:** resolve like tint and post menu icons on 12.58 alpha ([2104f98](https://github.com/crimera/piko/commit/2104f9819f766f09fa3360042268ed09b7b3a8c3))
+* **NewX:** resolve model fields through outlined toString helpers ([1047bda](https://github.com/crimera/piko/commit/1047bda7c86783471609fcfe4dfafd771fb821cb))
+
+### ✨ New Features
+
+* **NewX:** show Screenshot first in share sheet ([7d66052](https://github.com/crimera/piko/commit/7d66052b940597cf098775b2e92f988a8fb41a1e))
+
+### 🚀 Updated App Support
+
+* **NewX:** Add experimental support for 12.58.0-alpha.01 ([3f7b4db](https://github.com/crimera/piko/commit/3f7b4db8d7574179f5c915c553bcc3f9bff13c85))
+* **NewX:** Add support for 12.54.4-prod.01 ([6f30d98](https://github.com/crimera/piko/commit/6f30d98aa7269813b17b39f50fb649982204e9fc))
+
+### 🔧 Improvements
+
+* **NewX:** clarify the AI-labeled posts filter ([1711fb6](https://github.com/crimera/piko/commit/1711fb6522d9a1ec099262a0fd7b671d36f471e4))
 
 ## [3.14.0-dev.3](https://github.com/crimera/piko/compare/v3.14.0-dev.2...v3.14.0-dev.3) (2026-12-31)
 
