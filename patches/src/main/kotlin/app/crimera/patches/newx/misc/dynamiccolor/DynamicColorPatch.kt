@@ -191,7 +191,7 @@ private const val THEME_CHARCOAL_DARKER = "charcoal_darker"
 private const val THEME_SETTING = "newx.theme.dark_style"
 private const val NATIVE_DARK_THEME_SETTING = "newx.theme.native_dark_picker"
 private val CHARCOAL_VERIFIED_VERSIONS = setOf(
-    "12.48.1-prod.01", "12.49.0-prod.01", "12.50.0-prod.01", "12.53.0-prod.01", "12.54.3-prod.01",
+    "12.48.1-prod.01", "12.49.0-prod.01", "12.50.0-prod.01", "12.53.0-prod.01", "12.54.3-prod.01", "12.54.4-prod.01",
 )
 /** Builds that offered the Like color switch under "NewX: Theme". They keep it with the new menu. */
 private val LIKE_TOGGLE_VERSIONS = setOf("12.48.1-prod.01", "12.49.0-prod.01", "12.50.0-prod.01")

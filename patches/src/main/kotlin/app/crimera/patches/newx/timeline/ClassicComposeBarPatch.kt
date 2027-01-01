@@ -56,7 +56,8 @@ val classicComposeBarPatch = patch(
     unsupportedOnMount(default = true)
     compatibleWith(Compatibility(name = "NewX", packageName = "com.twitter.android", apkFileType = ApkFileType.APKM,
         appIconColor = 0x000000, targets = listOf(AppTarget(version = "12.53.0-prod.01", minSdk = 29),
-            AppTarget(version = "12.54.3-prod.01", minSdk = 29))))
+            AppTarget(version = "12.54.3-prod.01", minSdk = 29),
+            AppTarget(version = "12.54.4-prod.01", minSdk = 29))))
     category("Experimental")
     dependsOn(classicDeviceDiagnosticsPatch)
     dependsOn(customizeNewXNavBarPatch, glassIndicatorPaintPatch)
