@@ -205,13 +205,16 @@ val classicComposeBarPatch = patch(
         val contentMatch = requireExactlyOne("NewX navigation icon and label", Fingerprint(definingClass = bar,
             returnType = "V", custom = { method, _ -> method.parameterTypes.map(CharSequence::toString).let {
                 // Newer builds take a scope before the label; older ones a flag after it.
-                it.size == 7 && listOf(STR, COMPOSE_ICON_TYPE, data, "J", COMPOSER).all(it::contains)
+                it.size == 7 && listOf(STR, data, "J", COMPOSER).all(it::contains) &&
+                    it.count { type -> type.startsWith("Lcom/x/icons/") } == 1
             } }).scopedMatchAll())
         val composeIcon = resolveComposeIconField().toString()
         val content = batch.draft(contentMatch.classDef, contentMatch.method)
         val contentTypes = contentMatch.method.types()
         val text = content.parameterRegister(contentTypes.indexOf(STR))
-        val icon = content.parameterRegister(contentTypes.indexOf(COMPOSE_ICON_TYPE))
+        val iconIndex = contentTypes.indexOfFirst { it.startsWith("Lcom/x/icons/") }
+        val iconType = contentTypes[iconIndex]
+        val icon = content.parameterRegister(iconIndex)
         val tabData = content.parameterRegister(contentTypes.indexOf(data))
         val tint = content.parameterRegister(contentTypes.indexOf("J"))
         content.insertHook(index = 0, excludedRegisters = listOf(text, icon, tabData, tint, tint + 1), relocateBranchTargets = false) {
@@ -222,9 +225,9 @@ val classicComposeBarPatch = patch(
             move(current, icon, OBJ)
             sget(plus, fieldReference(composeIcon))
             invokeStatic(methodReference("$BRIDGE->icon($OBJ$OBJ$OBJ)$OBJ"), data, current, plus)
-            moveResult(current, COMPOSE_ICON_TYPE)
-            checkCast(current, COMPOSE_ICON_TYPE)
-            move(icon, current, COMPOSE_ICON_TYPE)
+            moveResult(current, iconType)
+            checkCast(current, iconType)
+            move(icon, current, iconType)
             invokeStatic(methodReference("Lapp/morphe/extension/newx/timeline/ClassicComposeIcon;->isTwoColorBarIcon($OBJ)Z"), current)
             moveResult(current, "Z")
             ifEqz(current, Target.Local("piko_plain_bar_icon"))

@@ -1,3 +1,9 @@
+## [3.14.0.14](https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.4-ui.14) (2027-01-01)
+
+### This build: 3.14.0-dev.4-ui.14
+
+* **X / Twitter / NewX:** Maintenance: theme, sharing, icon and premium-upsell hooks now found by code shape instead of fixed names; removed dead code and stale diagnostics.
+
 ## [3.14.0.13](https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.4-ui.13) (2027-01-01)
 
 ### This build: 3.14.0-dev.4-ui.13

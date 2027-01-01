@@ -10,6 +10,7 @@ import app.crimera.patches.common.scopedMatchAll
 import app.crimera.patches.newx.misc.extension.newXExtensionPatch
 import app.crimera.patches.newx.utils.Constants.EXTENSION_PACKAGE
 import app.morphe.patcher.Fingerprint
+import app.morphe.patcher.string
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
 import app.morphe.patcher.patch.PatchException
 import app.morphe.patcher.patch.mutableClassDefBy
@@ -66,13 +67,16 @@ internal val themedLaunchPreviewPatch = patch {
         val nativeMode = schedule.parameterTypes.single().toString()
 
         val nativeInit = requireExactlyOne("native schedule initialization", Fingerprint(
-            definingClass = "Lcom/x/android/theme/impl/a;", name = "<init>", returnType = "V",
-            parameters = listOf("Landroid/content/Context;", "Lcom/x/common/api/q;"),
+            definingClass = schedule.definingClass, name = "<init>", returnType = "V",
+            custom = { method, _ -> method.parameterTypes.size == 2 &&
+                method.parameterTypes.first().toString() == "Landroid/content/Context;" },
         ).scopedMatchAll()).method
         val initCode = nativeInit.instructions
         val convert = requireExactlyOne("native stored schedule conversion", initCode.indices.filter { i ->
-            initCode[i].getReference<MethodReference>()?.toString().orEmpty()
-                .endsWith("->a(Ljava/lang/String;)$nativeMode")
+            initCode[i].getReference<MethodReference>()?.let {
+                it.returnType == nativeMode &&
+                    it.parameterTypes.map(CharSequence::toString) == listOf("Ljava/lang/String;")
+            } == true
         })
         val firstStateWrite = initCode.getOrNull(convert + 2) as? FiveRegisterInstruction
             ?: throw PatchException("X native stored schedule StateFlow call moved")
@@ -85,7 +89,7 @@ internal val themedLaunchPreviewPatch = patch {
         // That write must go to the very flow the setter updates, not to a neighbouring one.
         val scheduleField = requireExactlyOne("X native schedule flow field", schedule.instructions.mapNotNull {
             it.getReference<FieldReference>()?.takeIf { field ->
-                field.definingClass == "Lcom/x/android/theme/impl/a;" &&
+                field.definingClass == schedule.definingClass &&
                     field.type.startsWith("Lkotlinx/coroutines/flow/")
             }?.toString()
         }.distinct())
@@ -116,7 +120,7 @@ internal val themedLaunchPreviewPatch = patch {
         val ret = requireExactlyOne("X native theme schedule commit exit", setter.indices.filter { i ->
             setter[i].opcode == Opcode.RETURN_VOID
         })
-        if (setter.getOrNull(ret - 1)?.getReference<MethodReference>()?.toString() != "Lcom/x/common/api/p;->apply()V" ||
+        if (setter.getOrNull(ret - 1)?.getReference<MethodReference>()?.toString()?.endsWith("->apply()V") != true ||
             setter.getOrNull(ret - 4)?.getReference<MethodReference>()?.toString() != "$nativeMode->getPrefValue()Ljava/lang/String;"
         ) throw PatchException("X native theme schedule storage contract moved")
         val stateWrite = requireExactlyOne("X native schedule StateFlow update", (0 until ret - 4).filter { i ->
@@ -234,12 +238,11 @@ private fun MethodReference?.isFlowCall(shape: String): Boolean =
 
 /** The theme manager's setter that stores the dark mode schedule, found by its preference key. */
 internal fun nativeScheduleSetter() = requireExactlyOne("X native theme schedule setter",
-    mutableClassDefBy("Lcom/x/android/theme/impl/a;").methods.filter { method ->
-        method.returnType == "V" && method.parameterTypes.size == 1 &&
-            method.implementation?.instructions?.any {
-                it.getReference<StringReference>()?.string == "dark_mode_state"
-            } == true
-    })
+    Fingerprint(
+        returnType = "V",
+        filters = listOf(string("dark_mode_state")),
+        custom = { method, _ -> method.parameterTypes.size == 1 },
+    ).matchAllOrNull().orEmpty().map { it.method }.distinctBy { it.toString() })
 
 /** The platform preview is already themed. Only pass its colors into X's custom exit renderer. */
 private fun matchNativeRevealToSplashFill(splashBackground: Int) {

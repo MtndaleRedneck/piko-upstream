@@ -34,7 +34,7 @@ public final class PatchPathDiagnostics implements SettingsActionHandler {
         "Post primary renderer entry", "Post grid hook", "Post grid toggle on", "Post grid guard accepted",
         "Post grid guard rejected", "Post quote shared renderer", "Post media terminal",
         "Post quote media callback", "Standard media renderer", "Post detail root witness",
-        "Home scaffold i", "Home scaffold j", "URT list renderer", "Standard post renderer", "Alternate inline renderer",
+        "Retired", "Retired", "URT list renderer", "Standard post renderer", "Alternate inline renderer",
         "Home re-tap allowed", "Home re-tap blocked", "Compose FAB bind", "Compose regular bar", "Compose glass bar",
         "Quill drawable", "Quill nav asset", "Quill floating asset", "Classic navigation icon",
         "Glass decision", "Actual glass renderer", "Actual regular renderer", "Post media inputs",
@@ -138,8 +138,6 @@ public final class PatchPathDiagnostics implements SettingsActionHandler {
     public static void stockMedia() { hit(51); }
     public static void postDetailWitness() { hit(52); }
 
-    public static void homeScaffoldI() { hit(53); }
-    public static void homeScaffoldJ() { hit(54); }
     public static void listRenderer() { hit(55); }
     public static void standardPost() { hit(56); }
     public static void alternateInline() { hit(57); }

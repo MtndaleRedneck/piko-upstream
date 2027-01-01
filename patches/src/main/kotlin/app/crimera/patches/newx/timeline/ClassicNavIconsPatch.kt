@@ -33,6 +33,7 @@ private const val TAB = "Lcom/x/navigation/"
 private const val DATA = "Lcom/x/main/api/landing/"
 private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
 private const val HOST_PACKAGE = "Lcom/x/main/"
+private const val ICONS_PACKAGE = "Lcom/x/icons/"
 private const val ICON_BRIDGE = "Lapp/morphe/extension/newx/misc/ClassicNavIcons;"
 
 private val classicNavGlyphAssets = patch {
@@ -97,6 +98,7 @@ val classicNavigationIconsPatch = patch(
         val data = renderer.parameterRegister(dataIndex)
         val style = styles.singleOrNull()?.let { renderer.parameterRegister(it) }
         val glyph = move.registerA
+        val glyphType = code[filled].getReference<MethodReference>()!!.returnType
         val on = selected.registerA
         // Hook before the drawer replacement override. Genuine user-configured replacements still win.
         renderer.insertHook(
@@ -110,7 +112,7 @@ val classicNavigationIconsPatch = patch(
             if (style == null) constString(bar, "SlidingBar") else move(bar, style, OBJ)
             invokeStatic(methodReference("$ICON_BRIDGE->icon($OBJ${OBJ}Z$OBJ$OBJ)$OBJ"), bar, tab, on, item, glyph)
             moveResult(glyph, OBJ)
-            checkCast(glyph, COMPOSE_ICON_TYPE)
+            checkCast(glyph, glyphType)
         }
     }
 }
@@ -119,9 +121,11 @@ private fun Method.mapperCalls(): List<Int> {
     val code = implementation?.instructions?.toList() ?: return emptyList()
     val calls = code.indices.filter { index ->
         val ref = code[index].getReference<MethodReference>()
-        ref != null && ref.returnType == COMPOSE_ICON_TYPE && ref.parameterTypes.size == 1 &&
+        ref != null && ref.returnType.startsWith(ICONS_PACKAGE) && ref.parameterTypes.size == 1 &&
             ref.parameterTypes.single().startsWith(TAB)
     }
     // The filled mapper comes first and the outline one directly after its result and jump.
-    return if (calls.size == 2 && calls[1] - calls[0] == 3) calls else emptyList()
+    return if (calls.size == 2 && calls[1] - calls[0] == 3 &&
+        calls.map { code[it].getReference<MethodReference>()!!.returnType }.distinct().size == 1
+    ) calls else emptyList()
 }

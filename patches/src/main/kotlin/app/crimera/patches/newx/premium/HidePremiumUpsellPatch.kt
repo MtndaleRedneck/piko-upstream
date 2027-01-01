@@ -11,11 +11,12 @@ import app.crimera.patches.common.hasComposeShape
 import app.crimera.patches.common.parameterDescriptors
 import app.crimera.patches.common.requireAtMostOne
 import app.crimera.patches.common.requireExactlyOne
-import app.crimera.patches.common.scopedMatchAll
 import app.crimera.patches.common.scopedMatchAllOrNull
 import app.crimera.patches.newx.misc.inlineactions.parameterRegister
 import app.morphe.patcher.extensions.InstructionExtensions.instructions
-import app.morphe.patcher.methodCall
+import app.morphe.patcher.patch.classDefForEach
+import app.morphe.patcher.patch.mutableClassDefBy
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import app.morphe.patcher.util.getReference
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
@@ -79,32 +80,17 @@ private object NewXHomeNavUpsellComposableFingerprint : Fingerprint(
     },
 )
 
-private const val PINNED_HOME = "Lcom/x/home/tabbed/a;"
-private const val HOME_CTA = "Lcom/x/home/f;"
-private const val FOLLOW_CTA = "Lcom/x/home/d;"
-private const val UPGRADE_CTA = "Lcom/x/home/e;"
 private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
 private const val MODIFIER = "Landroidx/compose/ui/Modifier;"
-private val pinnedCtaRouterShape = listOf("Z", FUNCTION0_DESCRIPTOR, HOME_CTA, FUNCTION0_DESCRIPTOR, COMPOSER, "I")
-private val pinnedCtaRenderShape = listOf(HOME_CTA, FUNCTION0_DESCRIPTOR, MODIFIER, COMPOSER, "I")
 
-private object PinnedHomeCtaHeader : Fingerprint(
-    definingClass = PINNED_HOME,
-    name = "o",
-    returnType = "V",
-    filters = listOf(
-        string("home_navigation_bar_title"),
-        methodCall(definingClass = PINNED_HOME, name = "n", parameters = pinnedCtaRouterShape, returnType = "V"),
-    ),
-)
-
-private object PinnedHomeCtaRouter : Fingerprint(
-    definingClass = PINNED_HOME,
-    name = "n",
-    parameters = pinnedCtaRouterShape,
-    returnType = "V",
-    filters = listOf(methodCall(definingClass = PINNED_HOME, name = "e", parameters = pinnedCtaRenderShape, returnType = "V")),
-)
+/**
+ * Some builds (12.53) hand the header's CTA state to a router that draws either a Follow button or
+ * the upgrade chip. The router is found by shape: the header calls it with the state it received.
+ */
+private fun isCtaRouterCall(header: String, state: String, call: MethodReference) =
+    call.definingClass == header && call.returnType == "V" &&
+        call.parameterTypes.map(CharSequence::toString) ==
+        listOf("Z", FUNCTION0_DESCRIPTOR, state, FUNCTION0_DESCRIPTOR, COMPOSER, "I")
 
 @Suppress("unused")
 val hidePremiumUpsellPatch =
@@ -126,21 +112,64 @@ val hidePremiumUpsellPatch =
             )
 
         execute {
-            val currentHeader = PinnedHomeCtaHeader.scopedMatchAllOrNull().orEmpty()
-            if (currentHeader.isNotEmpty()) {
-                requireExactlyOne("NewX pinned Home CTA header", currentHeader)
-                val currentRouter = requireExactlyOne("NewX pinned Home CTA router", PinnedHomeCtaRouter.scopedMatchAll())
-                val method = currentRouter.method
+            val composeMatch =
+                requireExactlyOne(
+                    label = "NewX home-nav upsell composable",
+                    candidates = NewXHomeNavUpsellComposableFingerprint.scopedMatchAllOrNull().orEmpty(),
+                )
+            val header = composeMatch.method
+            // The fingerprint guarantees this parameter is the nullable home-nav state.
+            val stateIndex =
+                homeNavStateParameterIndex(header.parameterDescriptors())
+                    ?: throw PatchException("NewX home-nav upsell composable lost its state parameter")
+            val stateType = header.parameterDescriptors()[stateIndex]
+            val routerCalls =
+                header.instructions.mapNotNull { it.getReference<MethodReference>() }
+                    .filter { isCtaRouterCall(header.definingClass, stateType, it) }
+                    .distinctBy(MethodReference::toString)
+            val routerCall = requireAtMostOne("NewX Home CTA router call", routerCalls)
+
+            if (routerCall != null) {
+                val method =
+                    requireExactlyOne(
+                        "NewX Home CTA router",
+                        mutableClassDefBy(header.definingClass).methods.filter { it.toString() == routerCall.toString() },
+                    )
+                val rendererShape = listOf(stateType, FUNCTION0_DESCRIPTOR, MODIFIER, COMPOSER, "I")
+                val render =
+                    requireExactlyOne(
+                        "NewX CTA renderer call",
+                        method.instructions.indices.filter { i ->
+                            val call = method.instructions[i].getReference<MethodReference>()
+                            call?.definingClass == header.definingClass &&
+                                call.parameterTypes.map(CharSequence::toString) == rendererShape
+                        },
+                    )
+                // The two CTA variants: the Follow singleton the router names, and the upgrade one.
+                val variants = mutableListOf<String>()
+                classDefForEach { classDef ->
+                    if (classDef.superclass == stateType || stateType in classDef.interfaces) variants += classDef.type
+                }
+                val follow =
+                    requireExactlyOne(
+                        "NewX Follow CTA alternative",
+                        method.instructions.indices.filter { i ->
+                            val field = method.instructions[i].getReference<FieldReference>()
+                            field != null && field.type == field.definingClass && field.type in variants
+                        },
+                    )
+                val followType = method.instructions[follow].getReference<FieldReference>()!!.type
+                val upgradeType =
+                    requireExactlyOne("NewX upgrade CTA variant", variants.filter { it != followType })
                 val state = method.parameterRegister(2)
-                val nativeNullGate = requireExactlyOne("NewX nullable CTA guard", method.instructions.indices.filter { i ->
-                    val ins = method.instructions[i]
-                    ins.opcode == Opcode.IF_EQZ && (ins as? OneRegisterInstruction)?.registerA == state
-                })
-                val follow = requireExactlyOne("NewX Follow CTA alternative", method.instructions.indices.filter { i ->
-                    val field = method.instructions[i].getReference<FieldReference>()
-                    field?.definingClass == FOLLOW_CTA && field.type == FOLLOW_CTA
-                })
-                val render = requireExactlyOne("NewX CTA renderer call", currentRouter.instructionMatches).index
+                val nativeNullGate =
+                    requireExactlyOne(
+                        "NewX nullable CTA guard",
+                        method.instructions.indices.filter { i ->
+                            val ins = method.instructions[i]
+                            ins.opcode == Opcode.IF_EQZ && (ins as? OneRegisterInstruction)?.registerA == state
+                        },
+                    )
                 if (state > 15 || nativeNullGate >= follow || follow >= render) {
                     throw PatchException("NewX Home CTA state or guard changed")
                 }
@@ -150,23 +179,14 @@ val hidePremiumUpsellPatch =
                 if (liveState > 15 || liveState == read.register) throw PatchException("NewX Home CTA hook registers moved")
                 method.insertHook(index = read.nextIndex, relocateBranchTargets = false) {
                     ifEqz(read.register, Target.Original)
-                    instanceOf(read.register, liveState, UPGRADE_CTA)
+                    instanceOf(read.register, liveState, upgradeType)
                     ifEqz(read.register, Target.Original)
                     constInt(liveState, 0)
                 }
                 return@execute
             }
-            // Preserve the previous resolver for older signatures outside the pinned header path.
-            val composeMatch =
-                requireExactlyOne(
-                    label = "NewX home-nav upsell composable",
-                    candidates = NewXHomeNavUpsellComposableFingerprint.scopedMatchAllOrNull().orEmpty(),
-                )
-            composeMatch.method.apply {
-                // The fingerprint guarantees this register holds the nullable home-nav state.
-                val stateIndex =
-                    homeNavStateParameterIndex(parameterDescriptors())
-                        ?: throw PatchException("NewX home-nav upsell composable lost its state parameter")
+
+            header.apply {
                 val stateRegister =
                     p0Register +
                         parameterDescriptors().take(stateIndex).fold(0) { width, descriptor ->

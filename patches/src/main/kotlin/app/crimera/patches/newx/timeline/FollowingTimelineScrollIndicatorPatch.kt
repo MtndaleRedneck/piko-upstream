@@ -512,17 +512,9 @@ val followingTimelineScrollIndicatorPatch = patch(
         method.insertHook(index = 0, relocateBranchTargets = false) {
             invokeStatic(methodReference("$DEVICE_DIAG->timelineRoot()V"))
         }
-        // Diagnostics only. The Home scaffold composables move between classes on each build.
-        val scaffoldProbes = if (headerClass.type != "Lcom/x/home/tabbed/a;") emptyList() else listOf(
-            Triple(headerClass.type, "i", "homeScaffoldI"),
-            Triple(headerClass.type, "j", "homeScaffoldJ"),
-        )
-        for ((owner, name, probe) in listOf(Triple(rendererType, listMethod.name, "listRenderer")) + scaffoldProbes) {
-            val hits = Fingerprint(definingClass = owner, name = name).scopedMatchAll()
-            hits.distinctBy { it.method }.forEach { entry ->
-                batch.draft(entry.classDef, entry.method).insertHook(index = 0, relocateBranchTargets = false) {
-                    invokeStatic(methodReference("$DEVICE_DIAG->$probe()V"))
-                }
+        for (entry in Fingerprint(definingClass = rendererType, name = listMethod.name).scopedMatchAll().distinctBy { it.method }) {
+            batch.draft(entry.classDef, entry.method).insertHook(index = 0, relocateBranchTargets = false) {
+                invokeStatic(methodReference("$DEVICE_DIAG->listRenderer()V"))
             }
         }
         mutableClassDefBy("Lapp/morphe/extension/newx/timeline/FollowingTimelineThumb;")

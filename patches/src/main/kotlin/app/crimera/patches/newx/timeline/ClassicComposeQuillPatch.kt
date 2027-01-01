@@ -45,7 +45,6 @@ private const val ICONS_PACKAGE = "Lcom/x/icons/"
 private const val COMPOSE_ICON_DRAWABLE = "ic_vector_plus"
 private const val QUILL_ICON_DRAWABLE = "ic_vector_feather"
 private const val COMPOSE_LABEL_STRING = "tweet_fab_item"
-internal const val COMPOSE_ICON_TYPE = "Lcom/x/icons/b;"
 internal const val COMPOSE_ICON_SELECT = "Lapp/morphe/extension/newx/timeline/ClassicComposeIcon;->select(Ljava/lang/Object;)Ljava/lang/Object;"
 
 /** The stock icon catalog entry backed by the plus drawable. */
@@ -263,8 +262,9 @@ val classicComposeQuillPatch = patch(
                 (load + 1..minOf(load + 24, code.lastIndex)).any { use ->
                     val types = code[use].getReference<MethodReference>()?.parameterTypes?.map(CharSequence::toString)
                     (code[use].opcode == Opcode.INVOKE_STATIC || code[use].opcode == Opcode.INVOKE_STATIC_RANGE) &&
-                        types != null && COMPOSE_ICON_TYPE in types && provesValueFromInstructionOnSourcePaths(load, register, use,
-                        code[use].argumentRegister(types.indexOf(COMPOSE_ICON_TYPE)))
+                        types != null && types.count { it.startsWith(ICONS_PACKAGE) } == 1 &&
+                        provesValueFromInstructionOnSourcePaths(load, register, use,
+                            code[use].argumentRegister(types.indexOfFirst { it.startsWith(ICONS_PACKAGE) }))
                 }
             }
         }

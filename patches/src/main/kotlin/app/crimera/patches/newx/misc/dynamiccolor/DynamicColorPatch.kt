@@ -133,7 +133,6 @@ private const val MEDIA_ICON_TINT_METHOD =
     "$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->mediaIconTint(J)J"
 private const val MEDIA_ICON_DEFAULTS_METHOD =
     "$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->mediaIconDefaults(I)I"
-private const val COMPOSE_ICON_OWNER_PARAMETER = "Lcom/x/icons/b;"
 private const val COMPOSE_ICON_TINT_PARAMETER = 3
 private const val COMPOSE_ICON_DEFAULTS_PARAMETER = 7
 // The media Follow pill is a shared ports button composable.
@@ -190,9 +189,6 @@ private const val THEME_CHARCOAL_DESIGN = "charcoal_design"
 private const val THEME_CHARCOAL_DARKER = "charcoal_darker"
 private const val THEME_SETTING = "newx.theme.dark_style"
 private const val NATIVE_DARK_THEME_SETTING = "newx.theme.native_dark_picker"
-private val CHARCOAL_VERIFIED_VERSIONS = setOf(
-    "12.48.1-prod.01", "12.49.0-prod.01", "12.50.0-prod.01", "12.53.0-prod.01", "12.54.3-prod.01", "12.54.4-prod.01",
-)
 /** Builds that offered the Like color switch under "NewX: Theme". They keep it with the new menu. */
 private val LIKE_TOGGLE_VERSIONS = setOf("12.48.1-prod.01", "12.49.0-prod.01", "12.50.0-prod.01")
 
@@ -271,77 +267,66 @@ val scheduledDarkThemesPatch = patch(
     default = true,
 ) {
     unsupportedOnMount(default = true)
-    compatibleWith(themeCompatibility(scheduled = true))
+    compatibleWith(COMPATIBILITY_NEW_X)
     category("Experimental")
-    configureThemePatch(scheduled = true)
+    configureThemePatch()
 }
 
-private fun themeCompatibility(scheduled: Boolean) = Compatibility(
-    name = "NewX", packageName = "com.twitter.android", apkFileType = COMPATIBILITY_NEW_X.apkFileType,
-    appIconColor = COMPATIBILITY_NEW_X.appIconColor,
-    targets = COMPATIBILITY_NEW_X.targets.filter { (it.version in CHARCOAL_VERIFIED_VERSIONS) == scheduled },
-)
-
-private fun PatchDefinition.configureThemePatch(scheduled: Boolean) {
+private fun PatchDefinition.configureThemePatch() {
     dependsOn(newXInlineActionModelResolutionPatch)
     newXSettings {
         category(Categories.APPEARANCE) {
             group(Groups.THEME) {
                 singleChoice(
                     id = THEME_SETTING,
-                    strings = settingStrings(if (scheduled) "piko_newx_picker_background" else "piko_newx_theme"),
+                    strings = settingStrings("piko_newx_picker_background"),
                     order = 100, defaultValue = THEME_CONTRAST, rebootApp = true,
                     options = listOf(
                         choice(THEME_DEFAULT, "piko_newx_theme_default"),
                         choice(THEME_MATERIAL, "piko_newx_theme_material"),
                         choice(THEME_CONTRAST, "piko_newx_theme_contrast"),
-                        choice(THEME_DIM, if (scheduled) "piko_newx_dark_theme_dim" else "piko_newx_theme_dim"),
+                        choice(THEME_DIM, "piko_newx_dark_theme_dim"),
                     ),
                 )
-                if (scheduled) {
-                    singleChoice(
-                        id = NATIVE_DARK_THEME_SETTING, strings = settingStrings("piko_newx_theme"),
-                        order = 110, defaultValue = "inherit", rebootApp = true, visible = false,
-                        options = listOf(
-                            choice("inherit", "piko_newx_theme_title"), choice("stock", "piko_newx_theme_default"),
-                            choice("none", "piko_newx_theme_default"),
-                            choice("amoled_black", "piko_newx_dark_theme_amoled"), choice(THEME_DIM, "piko_newx_dark_theme_dim"),
-                            choice(THEME_CHARCOAL_DESIGN, "piko_newx_theme_charcoal_design"),
-                            choice(THEME_CHARCOAL_DARKER, "piko_newx_theme_charcoal_darker"),
-                            choice(THEME_MATERIAL, "piko_newx_theme_material"),
-                            choice(THEME_CONTRAST, "piko_newx_theme_contrast"),
-                        ),
-                    )
-                    singleChoice(
-                        id = "newx.theme.native_light_picker", strings = settingStrings("piko_newx_theme"),
-                        order = 120, defaultValue = "inherit", rebootApp = true, visible = false,
-                        options = listOf(choice("inherit", "piko_newx_theme_title"),
-                            choice(THEME_DEFAULT, "piko_newx_dark_mode_light"),
-                            choice(THEME_MATERIAL, "piko_newx_theme_material_light")),
-                    )
-                    singleChoice(
-                        id = "newx.theme.native_accent_picker", strings = settingStrings("piko_newx_theme"),
-                        order = 130, defaultValue = "inherit", rebootApp = true, visible = false,
-                        options = listOf(choice("inherit", "piko_newx_theme_title"),
-                            choice("off", "piko_newx_theme_switch_off"), choice("on", "piko_newx_theme_switch_on")),
-                    )
-                }
+                singleChoice(
+                    id = NATIVE_DARK_THEME_SETTING, strings = settingStrings("piko_newx_theme"),
+                    order = 110, defaultValue = "inherit", rebootApp = true, visible = false,
+                    options = listOf(
+                        choice("inherit", "piko_newx_theme_title"), choice("stock", "piko_newx_theme_default"),
+                        choice("none", "piko_newx_theme_default"),
+                        choice("amoled_black", "piko_newx_dark_theme_amoled"), choice(THEME_DIM, "piko_newx_dark_theme_dim"),
+                        choice(THEME_CHARCOAL_DESIGN, "piko_newx_theme_charcoal_design"),
+                        choice(THEME_CHARCOAL_DARKER, "piko_newx_theme_charcoal_darker"),
+                        choice(THEME_MATERIAL, "piko_newx_theme_material"),
+                        choice(THEME_CONTRAST, "piko_newx_theme_contrast"),
+                    ),
+                )
+                singleChoice(
+                    id = "newx.theme.native_light_picker", strings = settingStrings("piko_newx_theme"),
+                    order = 120, defaultValue = "inherit", rebootApp = true, visible = false,
+                    options = listOf(choice("inherit", "piko_newx_theme_title"),
+                        choice(THEME_DEFAULT, "piko_newx_dark_mode_light"),
+                        choice(THEME_MATERIAL, "piko_newx_theme_material_light")),
+                )
+                singleChoice(
+                    id = "newx.theme.native_accent_picker", strings = settingStrings("piko_newx_theme"),
+                    order = 130, defaultValue = "inherit", rebootApp = true, visible = false,
+                    options = listOf(choice("inherit", "piko_newx_theme_title"),
+                        choice("off", "piko_newx_theme_switch_off"), choice("on", "piko_newx_theme_switch_on")),
+                )
             }
         }
     }
     execute {
-            val charcoal = scheduled
-            if (charcoal) {
-                installCharcoalThemeChooser()
-                // The Like switch is registered at load time: only builds that already had it show it.
-                val register = if (packageMetadata.versionName in LIKE_TOGGLE_VERSIONS) {
-                    "registerLikeToggle"
-                } else {
-                    "registerHiddenLikeToggle"
-                }
-                SettingsRegistrationState.inject {
-                    invokeStatic(methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->$register()V"))
-                }
+            installCharcoalThemeChooser()
+            // The Like switch is registered at load time: only builds that already had it show it.
+            val register = if (packageMetadata.versionName in LIKE_TOGGLE_VERSIONS) {
+                "registerLikeToggle"
+            } else {
+                "registerHiddenLikeToggle"
+            }
+            SettingsRegistrationState.inject {
+                invokeStatic(methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->$register()V"))
             }
             val providerMatches =
                 HorizonThemePaletteProviderFingerprint.scopedMatchAll()
@@ -392,34 +377,28 @@ private fun PatchDefinition.configureThemePatch(scheduled: Boolean) {
                                 kind = factory.kind,
                                 paletteDescriptor = paletteDescriptor,
                                 constructorContract = constructorContract,
-                                charcoal = charcoal,
                             )
                         }
                 }
 
             patchDynamicAccentPalettes()
-            if (!scheduled) patchInlineActionTints()
             patchTabTints(paletteDescriptor)
-            if (scheduled) {
-                val scheme = xdsSchemeProperties()
-                val sites = locateScheduledSites(scheme)
-                patchScheduledNavBadgeTints(sites)
-                patchScheduledStockBlueAccents(sites)
-                patchScheduledTooltipAccent(sites, scheme)
-                patchScheduledLocalXdsAccents(sites, scheme)
-                patchScheduledAdditionalXdsAccents(sites, scheme)
-            }
+            val scheme = xdsSchemeProperties()
+            val sites = locateScheduledSites(scheme)
+            patchScheduledNavBadgeTints(sites)
+            patchScheduledStockBlueAccents(sites)
+            patchScheduledTooltipAccent(sites, scheme)
+            patchScheduledLocalXdsAccents(sites, scheme)
+            patchScheduledAdditionalXdsAccents(sites, scheme)
             val (xdsSchemeConstructor, chromeBackgroundField) = patchXdsChromeBackground()
-            patchXdsForegroundColors(xdsSchemeConstructor, chromeBackgroundField, charcoal)
+            patchXdsForegroundColors(xdsSchemeConstructor, chromeBackgroundField)
             patchMediaViewerTextColors()
     }
     // This new Manager name may run before other optional NewX patches. Let them finish
     // their stock renderer lookups, then apply the same theme tint transformation without
     // auto-selecting any optional patch or relying on name order.
-    if (scheduled) {
-        dependsOn(themedLaunchPreviewPatch)
-        finalize { patchInlineActionTints() }
-    }
+    dependsOn(themedLaunchPreviewPatch)
+    finalize { patchInlineActionTints() }
 }
 
 private fun installCharcoalThemeChooser() {
@@ -942,7 +921,7 @@ private fun installNativeDarkModeRows(chooser: String, host: String) {
 
 /** Bind the same live StateFlow the native sheet observes, before its Compose adapter. */
 private fun bindNativeDarkScheduleFlow(host: String, chooser: String, composer: String) {
-    val manager = "Lcom/x/android/theme/impl/a;"
+    val manager = nativeScheduleSetter().definingClass
     val sheet = requireExactlyOne("X Dark mode sheet source", mutableClassDefBy(host).methods.filter {
         it.returnType == "V" && it.parameterTypes.map(CharSequence::toString) ==
             listOf(manager, "Landroidx/compose/ui/Modifier;", composer, "I")
@@ -3209,7 +3188,7 @@ private val XDS_PROPERTY_NAME = Regex("([A-Za-z0-9]+)=$")
  * background is the primary surface; the light scheme's copy is set by this same constructor,
  * since its colors are all constructor defaults and no call site ever passes them.
  */
-private fun patchXdsForegroundColors(constructor: MutableMethod, chromeBackground: FieldReference, charcoal: Boolean) {
+private fun patchXdsForegroundColors(constructor: MutableMethod, chromeBackground: FieldReference) {
     val schemeDescriptor = constructor.definingClass
     val schemeToString =
         requireExactlyOne(
@@ -3220,7 +3199,7 @@ private fun patchXdsForegroundColors(constructor: MutableMethod, chromeBackgroun
                     method.returnType == "Ljava/lang/String;"
             },
         )
-    val fields = schemeToString.resolveXdsSchemeFields(schemeDescriptor, charcoal)
+    val fields = schemeToString.resolveXdsSchemeFields(schemeDescriptor)
 
     val constructorInstructions = constructor.instructions.toList()
     val storedFields =
@@ -3287,7 +3266,7 @@ private fun patchXdsForegroundColors(constructor: MutableMethod, chromeBackgroun
     }
 }
 
-private fun MutableMethod.resolveXdsSchemeFields(schemeDescriptor: String, charcoalEnabled: Boolean): XdsSchemeFields {
+private fun MutableMethod.resolveXdsSchemeFields(schemeDescriptor: String): XdsSchemeFields {
     val methodInstructions = instructions.toList()
     val colorFields =
         methodInstructions.mapNotNull { instruction ->
@@ -3337,7 +3316,7 @@ private fun MutableMethod.resolveXdsSchemeFields(schemeDescriptor: String, charc
     if (indices.zipWithNext().any { (first, second) -> second != first + 1 }) {
         throw PatchException("NewX XDS foreground roles are not adjacent: $indices in $this")
     }
-    val charcoal = if (!charcoalEnabled) emptyMap() else XdsCharcoalRole.values().associateWith { role ->
+    val charcoal = XdsCharcoalRole.values().associateWith { role ->
         val index = propertyNames.indexOf(role.propertyName)
         if (index < 0) throw PatchException("NewX XDS scheme property ${role.propertyName} not found: $this")
         colorFields[index]
@@ -3628,7 +3607,7 @@ private fun Instruction.isComposeIconCall(): Boolean {
     val parameters = reference.parameterTypes.map(CharSequence::toString)
     return reference.returnType == "V" &&
         parameters.size == 8 &&
-        parameters[0] == COMPOSE_ICON_OWNER_PARAMETER &&
+        parameters[0].startsWith("Lcom/x/icons/") &&
         parameters[1] == "Ljava/lang/String;" &&
         parameters[2] == "Landroidx/compose/ui/Modifier;" &&
         parameters[COMPOSE_ICON_TINT_PARAMETER] == "J" &&
@@ -4749,7 +4728,6 @@ private fun MutableMethod.injectDynamicPalette(
     kind: PaletteKind,
     paletteDescriptor: String,
     constructorContract: PaletteConstructorContract,
-    charcoal: Boolean,
 ) {
     val originalAllocation = instructions.getOrNull(allocation.index)
         ?: throw PatchException(
@@ -4769,31 +4747,15 @@ private fun MutableMethod.injectDynamicPalette(
         )
     }
 
-    val constructor = if (charcoal || !kind.isLight) resolvePaletteConstructor(allocation, constructorContract) else null
+    val constructor = resolvePaletteConstructor(allocation, constructorContract)
     if (!kind.isLight) {
         // Both dark factories own the same background family. The DIM palette stays reachable
         // from the app's own "dim" appearance paths, so the chooser must cover it too; otherwise
         // a dim-resolved surface keeps its blue-grey background while the rest of the app is
         // already on the selected style.
-        injectDarkBackgrounds(
-            checkNotNull(constructor), charcoal,
-        )
+        injectDarkBackgrounds(constructor)
     }
-    if (charcoal) {
-        injectScheduledPalette(checkNotNull(constructor), kind.isLight)
-        return
-    }
-
-    // The typed hook relocates every incoming label from the original new-instance onto the API
-    // guard, exactly like the helper it replaces: every path that reached the allocation runs the
-    // guard first. Its trailing no-op falls through into the byte-for-byte original allocation
-    // sequence, so API < 31 and dynamic-off keep allocating the native palette.
-    insertHook(
-        index = allocation.index,
-        relocateBranchTargets = true,
-    ) {
-        emitDynamicPaletteGuard(kind, paletteDescriptor, constructorContract)
-    }
+    injectScheduledPalette(constructor, kind.isLight)
 }
 
 /** Apply only selected background roles and the independent accent roles to native palettes. */
@@ -4832,35 +4794,6 @@ private fun MutableMethod.injectScheduledPalette(constructor: PaletteConstructor
     }
 }
 
-private fun Block.emitDynamicPaletteGuard(
-    kind: PaletteKind,
-    paletteDescriptor: String,
-    constructorContract: PaletteConstructorContract,
-) {
-    val originalLabel = "piko_newx_dynamic_color_original_${kind.name.lowercase()}"
-    invokeStatic(methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->is${if (kind.isLight) "Light" else "Dark"}Enabled()Z"))
-    moveResult(36, "Z")
-    ifEqz(36, Target.Local(originalLabel))
-    newInstance(0, paletteDescriptor)
-    if (constructorContract.hasIsLight) constInt(1, if (kind.isLight) 1 else 0)
-    repeat(PALETTE_COLOR_COUNT) { token ->
-        val colorRegister = constructorContract.firstColorOffset + token * 2
-        constInt(colorRegister, token)
-        invokeStatic(
-            methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->${kind.helperMethod}(I)J"),
-            colorRegister,
-        )
-        moveResult(colorRegister, "J")
-    }
-    invokeDirect(
-        methodReference(constructorContract.primaryReference),
-        *IntArray(constructorContract.registerCount) { register -> register },
-    )
-    returnObject(0)
-    label(originalLabel)
-    nop()
-}
-
 /**
  * Runs on the original dark palette paths (DIM and LIGHTS_OUT) when the dynamic theme is off.
  * Writes the high-contrast black surfaces first and lets the Dim theme overwrite the same
@@ -4868,7 +4801,7 @@ private fun Block.emitDynamicPaletteGuard(
  * theme needs the dynamic palette, and the Default theme keeps the native surfaces, so both
  * skip this rewrite instead of inventing fixed colors.
  */
-private fun MutableMethod.injectDarkBackgrounds(constructor: PaletteConstructor, charcoal: Boolean) {
+private fun MutableMethod.injectDarkBackgrounds(constructor: PaletteConstructor) {
     // The dark style flag must not live in the constructor's argument registers: the block
     // rewrites the color arguments of the call it sits in front of.
     val constructorRegisters =
@@ -4900,18 +4833,16 @@ private fun MutableMethod.injectDarkBackgrounds(constructor: PaletteConstructor,
         moveResult(defaultRegister, "Z")
         ifNez(defaultRegister, Target.Original)
         val styleRegister = scratchRegister(RegisterLimit.BYTE)
-        if (charcoal) {
-            invokeStatic(methodReference(PALETTE_USE_CHARCOAL_THEME_METHOD))
-            moveResult(styleRegister, "Z")
-            ifEqz(styleRegister, Target.Local("stock_fixed_dark_style"))
-            CHARCOAL_HORIZON_ROLES.forEach { (token, helper) ->
-                val color = constructor.instruction.startRegister + constructor.firstColorOffset + token * 2
-                invokeStatic(methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->$helper(J)J"), color, color + 1)
-                moveResult(color, "J")
-            }
-            goto(Target.Original)
-            label("stock_fixed_dark_style")
+        invokeStatic(methodReference(PALETTE_USE_CHARCOAL_THEME_METHOD))
+        moveResult(styleRegister, "Z")
+        ifEqz(styleRegister, Target.Local("stock_fixed_dark_style"))
+        CHARCOAL_HORIZON_ROLES.forEach { (token, helper) ->
+            val color = constructor.instruction.startRegister + constructor.firstColorOffset + token * 2
+            invokeStatic(methodReference("$DYNAMIC_COLOR_PALETTE_DESCRIPTOR->$helper(J)J"), color, color + 1)
+            moveResult(color, "J")
         }
+        goto(Target.Original)
+        label("stock_fixed_dark_style")
         invokeStatic(methodReference(PALETTE_USE_DIM_THEME_METHOD))
         moveResult(styleRegister, "Z")
         appendBackgroundColors(constructor, CONTRAST_BACKGROUND_COLORS)
