@@ -1,5 +1,6 @@
 package app.crimera.patches.newx.timeline
 
+import app.morphe.patcher.methodCall
 import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
 import app.crimera.patches.newx.misc.inlineactions.provesValueFromInstructionOnSourcePaths
@@ -165,7 +166,13 @@ private fun iconLambdaSites(button: Method, forEachClass: ClassWalker, iconLoads
             if (loading.isNotEmpty()) invokes[classDef.type] = loading.toList()
         }
     }
-    val constructions = constructionsOf(invokes.keys, forEachClass)
+    // Ask the patcher's call index who builds these lambdas instead of reading every method.
+    val constructions = constructionsOf(invokes.keys) { action ->
+        invokes.keys.flatMap { type ->
+            Fingerprint(filters = listOf(methodCall(definingClass = type, name = "<init>")))
+                .matchAllOrNull().orEmpty().map { it.originalClassDef }
+        }.distinctBy { it.type }.forEach(action)
+    }
     val sites = mutableListOf<IconSite>()
     invokes.forEach { (type, methods) ->
         val invoke = methods.singleOrNull() ?: throw PatchException("NewX icon lambda is ambiguous: $type")

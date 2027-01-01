@@ -392,7 +392,8 @@ internal data class NavBarRendererCallRegisters(
 )
 
 internal fun MethodReference.isNavBarItemRenderer(tabDataValueType: String): Boolean {
-    if (returnType != "V") return false
+    // Five different parameters are required below; skip the rest before copying their types.
+    if (returnType != "V" || parameterTypes.size < 5) return false
     val params = parameterTypes.map(CharSequence::toString)
     return params.count { it.startsWith(ICONS_DESCRIPTOR_PREFIX) } == 1 &&
         params.count { it == STRING_DESCRIPTOR } == 1 &&

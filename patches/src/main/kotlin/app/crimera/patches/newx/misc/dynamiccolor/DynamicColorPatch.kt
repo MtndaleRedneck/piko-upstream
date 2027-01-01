@@ -48,6 +48,8 @@ import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.Match
 import app.morphe.patcher.fieldAccess
 import app.morphe.patcher.methodCall
+import app.morphe.patcher.literal
+import app.morphe.patcher.InstructionFilter
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructionsWithLabels
 import app.morphe.patcher.string
@@ -782,17 +784,15 @@ private fun installNativeDarkModeRows(chooser: String, host: String) {
         calls.any { argumentLiteral(frozenBody, it, 9) != 46 } || argumentLiteral(frozenBody, header, 5) != 0
     ) throw PatchException("Dark mode stock row or heading arguments changed")
     // A stock screen must call this switch row with the same default mask the helper passes.
-    var stockSwitchMask = false
-    classDefForEach { classDef ->
-        classDef.methods.forEach { method ->
-            val code = method.implementation?.instructions?.toList() ?: return@forEach
-            code.indices.forEach { index ->
-                if (code[index].getReference<MethodReference>()?.toString() == switchRow &&
+    // The patcher keeps an index of method calls, so this looks only at the row's callers.
+    val stockSwitchMask = Fingerprint(filters = listOf(methodCall(smali = switchRow)))
+        .matchAllOrNull().orEmpty().any { match ->
+            val code = match.originalMethod.implementation?.instructions?.toList().orEmpty()
+            code.indices.any { index ->
+                code[index].getReference<MethodReference>()?.toString() == switchRow &&
                     argumentLiteral(code, index, 17) == 0x19be
-                ) stockSwitchMask = true
             }
         }
-    }
     if (!stockSwitchMask) throw PatchException("No stock screen uses the switch row's expected defaults")
     // Heading through last row is one closed region: entered only at the heading, left only past the
     // last row. The helper therefore runs on exactly the paths, and in the group, the stock rows did.
@@ -2460,41 +2460,39 @@ private fun patchTabTints(horizon: String) {
  * older builds inline some of them into their callers.
  */
 private fun locateScheduledSites(scheme: Map<String, FieldReference>): Map<String, MutableMethod> {
-    fun literal(key: Long): (ClassDef, Method) -> Boolean = { _, method ->
-        method.implementation?.instructions?.any { (it as? WideLiteralInstruction)?.wideLiteral == key } == true
-    }
     fun within(packagePrefix: String, draws: (Method) -> Boolean): (ClassDef, Method) -> Boolean = { owner, method ->
         owner.type.startsWith(packagePrefix) && method.implementation != null && draws(method)
     }
     val white = composeWhiteFields()
     val brandFill = scheme.getValue("buttonBrand").toString()
     val onColor = scheme.getValue("foregroundOnColor").toString()
-    val matchers = mapOf<String, (ClassDef, Method) -> Boolean>(
-        "nav unread dot" to literal(-0x55f73a3eL),
-        "nav badge pill" to literal(0x1cefd14fL),
+    // The patcher's index answers "which methods load this value" at once; walking every method for
+    // each of these took most of the patch time.
+    fun holding(filter: InstructionFilter) = Fingerprint(filters = listOf(filter))
+        .matchAllOrNull().orEmpty().map { it.originalClassDef to it.originalMethod }
+    val literalSites = mapOf(
+        "nav unread dot" to -0x55f73a3eL,
+        "nav badge pill" to 0x1cefd14fL,
+        "blue toolbar icon" to -0x6803c2f8L,
+        "blue feedback row" to 0x50c4b336L,
+        "boosted post label" to -0x28119bfL,
+        "tooltip" to 0x6a02eea9L,
+        "bookmark folder" to -0x45795d7fL,
+        "composer progress" to -0x37a54081L,
+        "live chat reaction" to 0x1d4e01abL,
+        "unread notifications" to -0x19529c5aL,
+        "offline progress" to 0x3ebb728eL,
+        "live chat upsell" to 0x550a4c13L,
+    )
+    val scopedSites = mapOf<String, (ClassDef, Method) -> Boolean>(
         // 12.48 draws the pill inside the tab item, with no key of its own.
         "inline nav badge pill" to within("Lcom/x/main/") {
             !it.definingClass.startsWith("Lcom/x/main/drawer/") && it.navBadgeBackgrounds().isNotEmpty() && it.navBadgeWhiteTexts(white).isNotEmpty()
         },
-        "blue toolbar icon" to literal(-0x6803c2f8L),
-        "blue feedback row" to literal(0x50c4b336L),
-        "boosted post label" to literal(-0x28119bfL),
-        "tooltip" to literal(0x6a02eea9L),
-        "bookmark folder" to literal(-0x45795d7fL),
-        "live chat send" to { _, method ->
-            method.implementation?.instructions?.any {
-                it.getReference<StringReference>()?.string == "live_chat_send_button"
-            } == true
-        },
-        "composer progress" to literal(-0x37a54081L),
-        "live chat reaction" to literal(0x1d4e01abL),
-        "unread notifications" to literal(-0x19529c5aL),
         // 12.50 draws the list under another source key, inside the package R8 keeps.
         "older unread notifications" to within("Lcom/x/notifications/tab/unread/") { method ->
             method.implementation!!.instructions.any { (it as? WideLiteralInstruction)?.wideLiteral == 0x35ef94daL }
         },
-        "offline progress" to literal(0x3ebb728eL),
-        "live chat upsell" to literal(0x550a4c13L),
         "XDS button" to within("Lcom/x/xds/components/") { method ->
             val body = method.implementation!!.instructions.toList()
             val fill = body.indexOfFirst { it.getReference<FieldReference>()?.toString() == brandFill }
@@ -2502,14 +2500,17 @@ private fun locateScheduledSites(scheme: Map<String, FieldReference>): Map<Strin
                 body.any { it.isBackgroundCall() }
         },
     )
-    val found = matchers.keys.associateWith { mutableListOf<Pair<ClassDef, Method>>() }
+    val scopedFound = scopedSites.keys.associateWith { mutableListOf<Pair<ClassDef, Method>>() }
     classDefForEach { classDef ->
         classDef.methods.forEach { method ->
-            matchers.forEach { (label, matches) ->
-                if (matches(classDef, method)) found.getValue(label) += classDef to method
+            scopedSites.forEach { (label, matches) ->
+                if (matches(classDef, method)) scopedFound.getValue(label) += classDef to method
             }
         }
     }
+    val found: Map<String, List<Pair<ClassDef, Method>>> =
+        literalSites.mapValues { (_, key) -> holding(literal(key)) } +
+            ("live chat send" to holding(string("live_chat_send_button"))) + scopedFound
     val resolved = found.toMutableMap()
     listOf("nav badge pill" to "inline nav badge pill", "unread notifications" to "older unread notifications")
         .forEach { (label, older) ->
@@ -4095,9 +4096,10 @@ internal fun MutableMethod.resolveFoldedDarkBackgroundSite(
 private fun Method.isOnlyCalledFrom(caller: Method): Boolean {
     var foundInCaller = false
     var foundOutsideCaller = false
-    classDefForEach { classDef ->
-        if (foundOutsideCaller) return@classDefForEach
-        classDef.methods.forEach { method ->
+    // Only methods the patcher's call index lists can call it; walking the whole app took seconds.
+    Fingerprint(filters = listOf(methodCall(definingClass = definingClass, name = name)))
+        .matchAllOrNull().orEmpty().forEach { match ->
+            val method = match.originalMethod
             method.implementation?.instructions?.forEach { instruction ->
                 if (instruction.opcode in DIRECT_INVOKE_OPCODES &&
                     instruction.getReference<MethodReference>()?.isSameConstructorAs(this) == true
@@ -4110,7 +4112,6 @@ private fun Method.isOnlyCalledFrom(caller: Method): Boolean {
                 }
             }
         }
-    }
     return foundInCaller && !foundOutsideCaller
 }
 

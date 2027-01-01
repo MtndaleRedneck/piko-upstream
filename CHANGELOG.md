@@ -1,3 +1,9 @@
+## [3.14.0.12](https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.3-ui.12) (2027-01-01)
+
+### This build: 3.14.0-dev.3-ui.12
+
+* **X / Twitter / NewX:** patching is faster, mostly the Dim and Charcoal dark modes patch
+
 ## [3.14.0.11](https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.3-ui.11) (2027-01-01)
 
 ### This build: 3.14.0-dev.3-ui.11

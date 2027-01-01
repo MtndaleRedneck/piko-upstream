@@ -98,11 +98,16 @@ val classicComposeBarPatch = patch(
                 if (types.size == 5 && types[0].startsWith("Lcom/x/composer/fab/") && types[1] == FN && types[2] == MOD &&
                     types[3] == COMPOSER && method.body().any { it.getReference<MethodReference>().isFabRender() }
                 ) fabs += classDef to method
-                if (method.body().any { it.getReference<MethodReference>().isActionButton() } &&
-                    method.body().any { it.getReference<MethodReference>().isEntrySet() }
-                ) compactBars += classDef to method
             }
         }
+        // Start from the callers of entrySet in the patcher's index; few methods are among them.
+        Fingerprint(filters = listOf(methodCall(definingClass = "Ljava/util/LinkedHashMap;", name = "entrySet")))
+            .matchAllOrNull().orEmpty().forEach { match ->
+                val method = match.originalMethod
+                if (method.body().any { it.getReference<MethodReference>().isActionButton() } &&
+                    method.body().any { it.getReference<MethodReference>().isEntrySet() }
+                ) compactBars += match.originalClassDef to method
+            }
         val (fabClass, fabMethod) = requireExactlyOne("NewX compose FAB lifecycle", fabs)
         val fabIndex = requireExactlyOne("NewX floating action renderer", fabMethod.body().indices.filter {
             fabMethod.body()[it].getReference<MethodReference>().isFabRender()
