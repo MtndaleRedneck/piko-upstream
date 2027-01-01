@@ -1,3 +1,9 @@
+## [3.14.0.11](https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.3-ui.11) (2027-01-01)
+
+### This build: 3.14.0-dev.3-ui.11
+
+* **X / Twitter / NewX:** the Dim and Charcoal choices are back in the Dark mode popup
+
 ## [3.14.0-dev.3](https://github.com/crimera/piko/compare/v3.14.0-dev.2...v3.14.0-dev.3) (2026-12-31)
 
 ### 🐛 Bug Fixes
