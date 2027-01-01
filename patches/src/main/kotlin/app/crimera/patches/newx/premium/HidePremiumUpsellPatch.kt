@@ -19,6 +19,7 @@ import app.morphe.patcher.patch.mutableClassDefBy
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import app.morphe.patcher.util.getReference
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.Method
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import app.morphe.patcher.Fingerprint
@@ -84,13 +85,19 @@ private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
 private const val MODIFIER = "Landroidx/compose/ui/Modifier;"
 
 /**
- * Some builds (12.53) hand the header's CTA state to a router that draws either a Follow button or
- * the upgrade chip. The router is found by shape: the header calls it with the state it received.
+ * Some builds (12.53) hand the header's CTA state to a router that draws the Follow button itself
+ * and passes everything else to the upgrade renderer. It is recognised by behaviour: a method the
+ * header calls with the state, which reads one of the state's singleton variants (Follow).
  */
-private fun isCtaRouterCall(header: String, state: String, call: MethodReference) =
-    call.definingClass == header && call.returnType == "V" &&
-        call.parameterTypes.map(CharSequence::toString) ==
-        listOf("Z", FUNCTION0_DESCRIPTOR, state, FUNCTION0_DESCRIPTOR, COMPOSER, "I")
+private fun Method.readsSingletonOf(variants: List<String>) =
+    implementation?.instructions?.any {
+        val field = it.getReference<FieldReference>()
+        it.opcode == Opcode.SGET_OBJECT && field != null &&
+            field.type == field.definingClass && field.type in variants
+    } == true
+
+private fun ctaRouterShape(state: String) =
+    listOf("Z", FUNCTION0_DESCRIPTOR, state, FUNCTION0_DESCRIPTOR, COMPOSER, "I")
 
 @Suppress("unused")
 val hidePremiumUpsellPatch =
@@ -123,12 +130,6 @@ val hidePremiumUpsellPatch =
                 homeNavStateParameterIndex(header.parameterDescriptors())
                     ?: throw PatchException("NewX home-nav upsell composable lost its state parameter")
             val stateType = header.parameterDescriptors()[stateIndex]
-            val routerCalls =
-                header.instructions.mapNotNull { it.getReference<MethodReference>() }
-                    .filter { isCtaRouterCall(header.definingClass, stateType, it) }
-                    .distinctBy(MethodReference::toString)
-            val routerCall = requireAtMostOne("NewX Home CTA router call", routerCalls)
-
             // The CTA variants the state can hold.
             val variants = mutableListOf<String>()
             classDefForEach { classDef ->
@@ -136,13 +137,27 @@ val hidePremiumUpsellPatch =
             }
 
             // With only Follow and the upgrade offer, drop the offer and keep Follow. Builds with
-            // more variants (12.54 adds a Grok Bot offer) clear the whole state, as before.
-            if (routerCall != null && variants.size == 2) {
-                val method =
-                    requireExactlyOne(
-                        "NewX Home CTA router",
-                        mutableClassDefBy(header.definingClass).methods.filter { it.toString() == routerCall.toString() },
-                    )
+            // more variants (12.54 adds a Grok Bot offer) clear the whole state, as before, and so
+            // do builds whose header has no such router (12.48 to 12.50).
+            val stateCallees =
+                header.instructions.mapNotNull { it.getReference<MethodReference>() }
+                    .filter { call ->
+                        call.definingClass == header.definingClass &&
+                            stateType in call.parameterTypes.map(CharSequence::toString)
+                    }
+                    .map(MethodReference::toString)
+                    .toSet()
+            val routers =
+                mutableClassDefBy(header.definingClass).methods.filter {
+                    it.toString() in stateCallees && it.readsSingletonOf(variants)
+                }
+
+            if (variants.size == 2 && routers.isNotEmpty()) {
+                val method = requireExactlyOne("NewX Home CTA router", routers)
+                // A router that changed shape must fail here, not silently lose the Follow button.
+                if (method.parameterTypes.map(CharSequence::toString) != ctaRouterShape(stateType)) {
+                    throw PatchException("NewX Home CTA router signature changed: $method")
+                }
                 val rendererShape = listOf(stateType, FUNCTION0_DESCRIPTOR, MODIFIER, COMPOSER, "I")
                 val render =
                     requireExactlyOne(
