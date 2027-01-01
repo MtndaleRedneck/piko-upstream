@@ -1,7 +1,7 @@
 {
-  "version": "3.14.0-dev.4-ui.14",
-  "created_at": "2027-01-01T22:16:54Z",
-  "description": "Behind-the-scenes update to hold up better when X updates. Nothing should look or work differently from ui.13.\n\n- Theme, share link, icon and premium-upsell hooks are now found by how the code behaves instead of by names X changes between versions\n- Removed unused code and two old diagnostic probes\n\nNot tried on a phone. Checked with unit tests and patch runs on X 12.48.1, 12.49.0, 12.50.0, 12.53.0, 12.54.3 and 12.54.4; the patched app code matches ui.13 apart from the removed probes and the version number. If anything looks wrong, 3.14.0-dev.4-ui.13 is still available.",
-  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.4-ui.14/patches-3.14.0-dev.4-ui.14.mpp",
-  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.4-ui.14"
+  "version": "3.14.0-dev.4-ui.15",
+  "created_at": "2027-01-01T22:45:22Z",
+  "description": "Behind-the-scenes update to hold up better when X updates. Nothing should look or work differently from ui.14.\n\n- The scroll, bottom bar and header features no longer depend on the scrambled names of Android UI library code inside X\n\nNot tried on a phone. Checked with unit tests and patch runs on X 12.48.1, 12.49.0, 12.50.0, 12.53.0, 12.54.3 and 12.54.4; the patched app code matches ui.14 apart from the version number. If anything looks wrong, 3.14.0-dev.4-ui.14 is still available.",
+  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.4-ui.15/patches-3.14.0-dev.4-ui.15.mpp",
+  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.4-ui.15"
 }
