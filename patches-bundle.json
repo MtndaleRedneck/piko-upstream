@@ -1,7 +1,7 @@
 {
-  "version": "3.14.0-dev.3-ui.10",
-  "created_at": "2026-12-31T20:58:31Z",
-  "description": "Built on upstream Piko 3.14.0-dev.3.\n\n- From upstream: a download button on the new video player, a setting to hide paid partnerships, share link and custom sharing domain fixes, unbookmarking a post on X now also removes it from your local folders when \"Sync with X bookmarks\" is on (on by default, no undo), and the old-style reply bar is hidden too when you hide the reply bar\n- With \"Automatically open Show more posts\" on, your place is kept if you scroll away from the button and come back before the posts load\n- Bookmark backup fixes: more backup files import, an older backup no longer overwrites newer saves, and a failed export doesn't leave a partial file\n- Most of upstream's extra hardening for future X versions isn't included, because it didn't build with this fork\n\nNot tried on a phone. Checked with unit tests and patch runs on X 12.48.1, 12.49.0, 12.50.0, 12.53.0 and 12.54.3. The post divider fix for X 12.57 alpha is not checked.",
-  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.3-ui.10/patches-3.14.0-dev.3-ui.10.mpp",
-  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.3-ui.10"
+  "version": "3.14.0-dev.3-ui.11",
+  "created_at": "2027-01-01T04:59:04Z",
+  "description": "The Dim and Charcoal choices are back in the Dark mode popup.\n\n- On X 12.54.3 the popup in the side menu showed only Off, On and Use device settings. It now has the Dim and Charcoal selector again\n- The same choices also stay under Settings > Appearance\n- After patching, open the popup once to check it. If anything looks wrong, 3.14.0-dev.3-ui.10 is still available\n\nNot tried on a phone. Checked with unit tests and patch runs on X 12.48.1, 12.49.0, 12.50.0, 12.53.0 and 12.54.3.",
+  "download_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/download/v3.14.0-dev.3-ui.11/patches-3.14.0-dev.3-ui.11.mpp",
+  "page_url": "https://github.com/MtndaleRedneck/piko-upstream/releases/tag/v3.14.0-dev.3-ui.11"
 }
